@@ -68,6 +68,9 @@ export const rowOn = async (
   return text
 }
 
+// The band's own controls, which are not read as part of a line.
+const CONTROLS = new Set(['size', 'all'])
+
 type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
 
 /**
@@ -78,7 +81,7 @@ const read = (node: unknown): string => {
   if (typeof node === 'string') return node
   const { type, props = {}, children = [] } = (node ?? {}) as Drawn
   if (type === 'Link') return String(props.label)
-  if (type === 'Button') return props.key === 'size' ? '' : `[${String(props.hotkey)}: ${String(props.label)}]`
+  if (type === 'Button') return CONTROLS.has(String(props.key)) ? '' : `[${String(props.hotkey)}: ${String(props.label)}]`
 
   return children.map(read).join(type === 'Box' ? '  ' : '')
 }
@@ -109,12 +112,14 @@ export const paneOn = async (
   const boxes = await ui.findAll({ type: 'Box' })
   const links = await ui.findAll({ type: 'Link' })
   const control = await ui.find({ type: 'Button', key: 'size' })
+  const all = await ui.find({ type: 'Button', key: 'all' })
   await ui.unmount()
 
   return {
     lines: lines.map(line => read(line).trimEnd()),
     links: links.map(link => [link.text, link.props.href]),
     control: control?.props.label,
+    all: all?.props.label,
     band: boxes.find(box => box.props.backgroundColor !== undefined)?.props.backgroundColor,
     callout: boxes.find(box => box.props.borderStyle !== undefined)?.props.borderColor,
   }

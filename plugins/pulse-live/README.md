@@ -72,11 +72,20 @@ session has none at all.
 ## The pane
 
 `/pulse-live` shows the board in a pane. Again minimizes it, and a third time
-hides it. Beside the transcript, where there is room, it is the whole board:
+hides it. Beside the transcript, where there is room, it is the whole board,
+with what the chat has going on around it:
 
 ```
- ◆ lumen  Search rework                ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  m: minimize
+ ◆ lumen  Search rework              ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
+Reworking search: the parser is in review and the locale fix waits on you.
+─ Agents (3 out) ────────────────────────────────────────────────────────────
+▶ tier-max         4m   Review the parser        Bash git diff --stat
+▶ tier-fast        1m   Find the locale code     Grep toLocale
+◆ general-purpose  30s  Write tests for filters
+─ Worktrees ─────────────────────────────────────────────────────────────────
+lumen-wt      feat/search   2 changed
+lumen-parser  agent/parser  1 changed
 ─ Queue ─────────────────────────────────────────────────────────────────────
 ◆ Search   needs you  #12
 · Filters  queued     #13
@@ -97,9 +106,32 @@ feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 Top to bottom: the product and title on a band of their own, tinted with
 your theme's fill for your prompts so it reads in light and dark, with the
 context fill and cost at its right, where nothing else moves them, then the
-pane's `m` control; then a strip of what code read for free; then the queue
-and the steps as pulse printed them, each under a labelled rule; and the
-question, framed in the warning colour with its answers. The fill is a meter
+pane's `a` and `m` controls; then a strip of what code read for free; then
+the board's summary, in at most two lines; then the agents out and the
+worktrees (below); then the queue and the steps as pulse printed them, each
+under a labelled rule; and the question, framed in the warning colour with
+its answers. A part with nothing to show is left out: no summary on a board
+from before pulse 0.8.0, no agents section with none out, and no worktrees
+section while there is only one worktree, almost always the chat's own,
+which the strip already describes.
+
+**Agents.** One row for each of the chat's subagents that is pending (`·`),
+running (`▶`) or waiting (`◆`): its type without its plugin (`tier-max` for
+`orc:tier-max`), its latest progress summary or else the task it was given,
+how long it has been out, and the tool it last called, short (`Bash` and a
+command's first words, `Read` and a file's name, `Grep` and its pattern). An
+agent leaves the list once it is done. While the whole board is on screen,
+the pane looks at the agents every 3 seconds and reads a running agent's
+newest few messages for its latest tool at most once every 5 seconds; it
+hears no tool call for this, so a web fetch's move to the background and a
+tool's live output are left as they were. With the section up, the strip
+no longer counts the agents out.
+
+**Worktrees.** The chat's own project root, then each agent's folder, one
+row per worktree (two agents in one worktree are one row): the folder's
+name, its branch, and its changed files, from one `git status` each, with
+the same 3-second limit as the record's. They are read when the pane opens,
+at every turn end and when the agents out change, not on every look. The fill is a meter
 in any pane 30 cells wide or more (green, then the warning colour from 80%
 and the error one from 95%, as the figure is), and `ctx 42%` alone in a
 narrower one. Where the band is short of room the title is cut first and the
@@ -119,7 +151,7 @@ running one) and the two after it, with a count of the rest. That keeps it
 to about a dozen lines:
 
 ```
- ◆ lumen  Search rework           ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  m: minimize
+ ◆ lumen  Search rework              ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 ◆ Search   needs you  #12
 · Filters  queued     #13
@@ -135,8 +167,8 @@ Needs you: Fix locale here or later?
 
 There the parts follow one another with no rule or frame, so no row is
 spent on them. Minimized, it is the head on its band with the symbols
-counted and the context fill and cost, the row to look at first, and the
-question:
+counted, the agents out (`3 agents`, while any are) and the context fill and
+cost, the row to look at first, and the question:
 
 ```
  ◆ lumen  Search rework  ✔2 ▶1 ✖1 ·1     ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  m: expand
@@ -144,6 +176,41 @@ question:
 Needs you: Fix locale here or later?
 1: here  2: later
 ```
+
+### Every chat
+
+`a` (the band's `a: all chats`, a key the pane hears while it has the focus)
+shows a row for every chat instead of this one's board, and `a` again goes
+back:
+
+```
+ ◆ lumen  Search rework             ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: back  m: −
+─ Chats (4) ─────────────────────────────────────────────────────────────────
+› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?  ctx 42%
+  ◆ shop  Billing retries  ✔1 ✖1  needs you: Retry failed charges nightly?  ctx 81%
+  ▶ docs  2 agents out  ctx 30%
+  · shop  CSV export  ✔1 ·1  idle 3h  ctx 12%
+```
+
+It reads the records in `~/.claude/pulse/sessions/`: every chat active in
+the last 7 days that has not ended, sorted as recon sorts them (the chats
+that need you first, then the latest active, then by id). Each row is how
+the chat stands (`◆` needs you, `▶` working or with agents out, `✖` its last
+turn failed, `·` quiet), its product and title (its name, else its board's
+title), its board's symbols counted, then its question, else its agents out,
+else how long it has been quiet, and its context fill last, so a narrow row
+cuts the fill before the question. `›` marks this chat.
+The title links to the chat's page in recon, a board app that reads these
+records, at `http://127.0.0.1:4747/#/s/<id>`; the link carries no sign-in,
+so recon may ask you to sign in. The view only reads: it answers no other chat's
+question, and this chat's own buttons are on its board. It is read when
+shown and every 3 seconds while it is up, each record again only when its
+file has changed, and none over 1 MB. Minimized, the pane shows this chat's board.
+
+Narrow panes keep working down to 40 columns: lines are cut at the edge, the
+band's controls shorten to `a: all` (`a: back` in this view) and `m: −`,
+and the meter gives way to
+the figure before the controls do.
 
 Claude Code decides where a pane sits: beside the transcript on a fullscreen
 terminal of 110 columns or more, above the prompt otherwise, where it gets a
@@ -303,6 +370,7 @@ looking once the pane is hidden.
   "board": {
     "sessionId": "0b6f…",
     "title": "Search rework",
+    "summary": "Reworking search: the parser is in review and the locale fix waits on you.",
     "units": [{ "sym": "◆", "ref": "#12", "url": "https://github.com/acme/lumen/pull/12", "name": "Search", "state": "needs you" }],
     "steps": [{ "name": "tests", "sym": "✔", "fact": "40 passing" }],
     "needsYou": { "question": "Fix locale here or later?", "answers": ["here", "later"] },
@@ -446,9 +514,9 @@ Needs Claude Code 2.1.332 or later, running on your own machine (a hosted
 session writes nothing), on macOS or Linux, and pulse 0.3.1 or later for the
 board (an older pulse does not say which chat wrote it), 0.4.0 or later for a
 board outside git and for the one line in the chat, 0.5.0 or later for a
-board file of each chat's own in a shared worktree, and 0.6.0 or later for a
+board file of each chat's own in a shared worktree, 0.6.0 or later for a
 board under the sandbox, which `ls` and `id` vouch for before it is read
-(without them it does not show). `git` gives the branch facts (2.31 or later for the
+(without them it does not show), and 0.8.0 or later for the board's summary. `git` gives the branch facts (2.31 or later for the
 product name, and for an older pulse's board) and `gh`, signed in,
 the PR; without either the record just has less in it. This
 plugin is a hooks module (a "mod"), an early-access part of Claude Code that

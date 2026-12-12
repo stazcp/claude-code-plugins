@@ -17,6 +17,8 @@ its place.
 
 **Checkout rework**
 
+CSV export is in review: dates show in the wrong timezone, and the fix waits on your call.
+
 | | # | Item | State |
 |---|---|---|---|
 | ✔ | [#80](https://github.com/acme/shop/pull/80) | Export settings | merged |
@@ -38,16 +40,21 @@ its place.
 Top to bottom:
 
 1. **Title** — a short bold line naming the project or task.
-2. **The queue table** — every unit of work (layer, PR, phase) in order, one
+2. **Summary** — one or two plain sentences under the title on what is going
+   on now: what is moving, what is stuck, what comes next. Facts in the
+   user's words, as the tables have them; no new ones.
+3. **The queue table** — every unit of work (layer, PR, phase) in order, one
    row each: symbol, number, name, state in one or two words. A finished unit
    keeps its row, in its place, for the rest of the session or task: `✔` with
    its end state, `merged`, `closed` or `done`. A unit abandoned or closed
-   without merging keeps its row too, with state `closed`.
-3. **The active unit's steps table** — one row per step: step name, symbol, a
+   without merging keeps its row too, as `✔` with state `closed`: in the
+   queue `✔` means the unit is finished, however it ended. Past six units
+   the finished ones share one row instead (see the line limit below).
+4. **The active unit's steps table** — one row per step: step name, symbol, a
    fact. Use the steps that are real for this work; build / tests / browser /
    review / PR / merge is the usual set for code. Omit it when nothing is
    active.
-4. **Needs you** — the single decision or action blocking progress, phrased
+5. **Needs you** — the single decision or action blocking progress, phrased
    as a question with its answers (`yes / no`, or two or three named
    options), as `**Needs you:** <question> — answers`. Omit the line entirely
    when nothing is needed.
@@ -58,7 +65,7 @@ Only these.
 
 | Symbol | Means |
 |---|---|
-| `✔` | done and verified |
+| `✔` | done and verified; in the queue, a finished unit (`merged`, `closed`, `done`) |
 | `▶` | running now |
 | `✖` | failed or has a problem |
 | `◆` | waiting on the user |
@@ -70,7 +77,8 @@ Only these.
   there is one: `395 passing`, `PR #81`, `2 of 3 checks green`. Never a
   sentence about what you did.
 - **`✔` means you saw it pass.** A step someone reported but you could not
-  check is `·` with `unverified`, or `✖` with the reason. Merge-ready is not
+  check is `·` with `unverified`, or `✖` with the reason. A finished unit in
+  the queue is `✔` whatever its end, `closed` included. Merge-ready is not
   merged; raised is not green.
 - **One problem per line, in the user's words.** "dates in the wrong
   timezone", not a function name. File paths, fingerprints and reviewer wording stay out.
@@ -79,6 +87,8 @@ Only these.
 - **Keep it under about 22 lines.** More than six queue items: show the
   open ones first, the active one and the next two, then finished units
   collapsed into one row `✔ +N done`, then `· +N more queued` for the rest.
+  Count each N from the units, not the rows: every finished unit is in the
+  `+N done`, and every unit not shown above it in the `+N more queued`.
 - **Every reference is a link.** Every PR, issue, run or commit in the board
   is a markdown link, e.g. `[#81](https://github.com/<owner>/<repo>/pull/81)`,
   never a bare number.
@@ -120,6 +130,7 @@ b="${TMPDIR:-}"; b="${b%/}"; case "$b" in /*[!/]) ok "$b" || b= ;; *) b= ;; esac
 [ -n "$b" ] || { b="${XDG_CACHE_HOME:-$HOME/.cache}"; b="${b%/}"; case "$b" in /*[!/]) [ -d "$b" ] || { ok "${b%/*}" && mkdir -m 700 "$b"; } 2>/dev/null; ok "$b" || b= ;; *) b= ;; esac; }
 [ -n "$id" ] && [ -n "$b" ] && d="$b/pulse" && { [ -d "$d" ] || mkdir -m 700 "$d"; } && ok "$d" && f="$d/$id.json" && n=$(mktemp "$d/.board.XXXXXX") && sed "s/__NOW__/$(date -u +%Y-%m-%dT%H:%M:%SZ)/; s/__SESSION__/$id/" > "$n" <<'PULSE' && mv -f "$n" "$f" && echo "pulse-board: $f" && r="$HOME/.claude/pulse/sessions/$id.json" && grep -Eq '"pane": *"(full|compact)"' "$r" 2>/dev/null && ! grep -q '"endedAt"' "$r" && echo pane; :
 {"v":1,"sessionId":"__SESSION__","title":"Checkout rework","writtenAt":"__NOW__",
+ "summary":"CSV export is in review: dates show in the wrong timezone, and the fix waits on your call.",
  "units":[{"sym":"✔","ref":"#80","url":"https://github.com/acme/shop/pull/80","name":"Export settings","state":"merged"},
           {"sym":"◆","ref":"#81","url":"https://github.com/acme/shop/pull/81","name":"CSV export","state":"needs you"},
           {"sym":"·","ref":"#82","url":"https://github.com/acme/shop/pull/82","name":"PDF export","state":"queued"},
@@ -134,7 +145,8 @@ b="${TMPDIR:-}"; b="${b%/}"; case "$b" in /*[!/]) ok "$b" || b= ;; *) b= ;; esac
 PULSE
 ```
 
-- **The board's own fields, nothing more.** `title`; `units`, one entry per
+- **The board's own fields, nothing more.** `title`; `summary`, the
+  summary's one or two plain sentences as printed under the title; `units`, one entry per
   queue row, with `ref` and `url` only when the row has a number and a link;
   a collapsed row is a unit like any other, with no `ref` or `url`, e.g.
   `{"sym":"✔","name":"+3 done","state":"done"}`, and
