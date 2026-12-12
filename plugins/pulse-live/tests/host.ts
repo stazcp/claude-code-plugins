@@ -130,8 +130,15 @@ export type World = {
   record?: string
   /** The chat's id, when it is not the first one: after a /clear, say. */
   sessionId?: string
-  /** The status of each agent the session has; absent for two out, two not. */
-  agents?: string[]
+  /**
+   * Each agent the session has: its status alone, or as `$.agent.list()`
+   * gives it; absent for two out, two not.
+   */
+  agents?: (string | Record<string, unknown>)[]
+  /** The tool calls each agent has made, by its id, oldest first: what `$.session.messages` reads. */
+  tools?: Record<string, { tool: string; input: Record<string, unknown> }[]>
+  /** Folders other than the session's own, each in a worktree: its top level and what `git status` prints there. */
+  trees?: Record<string, { top: string; status: string }>
   /** Why no surface draws a pane that is opened; absent where one does. */
   unplaced?: string
   /** True while another plugin's pane is the one shown, this mod's a tab behind it. */
@@ -144,6 +151,8 @@ export type World = {
   doing?: 'busy' | 'waiting' | 'idle'
   /** The agent the session runs as (`--agent`); absent for none. */
   agent?: string
+  /** Each file's last-written time, by path, as a listing tells it; absent ones are untold (0). */
+  mtimes?: Record<string, number>
 }
 
 /**
@@ -221,10 +230,26 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
   }))
   on('session.usage', () => (world.usage === undefined ? { deny: 'no such call' } : { value: world.usage }) as never)
   on('agent.list', () => ({
-    value: (world.agents ?? ['running', 'waiting', 'idle', 'completed']).map(status => ({
-      status,
-    })) as never,
+    value: (world.agents ?? ['running', 'waiting', 'idle', 'completed']).map(agent =>
+      typeof agent === 'string' ? { status: agent } : agent,
+    ) as never,
   }))
+  // Every agent whose messages were read, in order.
+  const looked: string[] = []
+  on('session.messages', (_, e) => {
+    const { agentId, last = 4096 } = (e ?? {}) as { agentId?: string; last?: number }
+    if (agentId === undefined) return { value: [] as never }
+    looked.push(agentId)
+    const calls = world.tools?.[agentId]
+    if (calls === undefined) return { value: { deny: `no agent ${agentId}` } as never }
+
+    return {
+      value: calls
+        .map(({ tool, input }, i) => ({ role: 'assistant', text: '', toolUses: [{ tool_use_id: `u${i}`, tool, input }] }))
+        .slice(-last) as never,
+    }
+  })
+  on('session.root', () => ({ value: CWD }))
   // The main conversation's own pulse call, writing `text` as this chat's board.
   const says = async (text: string | undefined) => {
     // Outside git, the file under the home folder.
@@ -319,6 +344,19 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
 
     return { result: {} } as never
   })
+  // A folder's files as the writes made them; their times untold unless the
+  // world gives them, so read afresh.
+  on('fs.list', (_, e) => ({
+    value: [...writes]
+      .filter(([path]) => path.startsWith(`${e.path}/`) && !path.slice(e.path.length + 1).includes('/'))
+      .map(([path, text]) => ({
+        name: path.slice(e.path.length + 1),
+        kind: 'file',
+        size: text.length,
+        mtimeMs: world.mtimes?.[path] ?? 0,
+        isLink: false,
+      })) as never,
+  }))
   on('fs.write', (_, e) => {
     if (world.isReadOnly === true) return { deny: 'EROFS' }
     writes.set(e.path, e.text)
@@ -345,6 +383,13 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
 
       return lines.length > 0 && listed.length === lines.length ? said(`${listed.join('\n')}\n`) : said(undefined)
     }
+    // Another worktree, where an agent works.
+    const tree = Object.entries(world.trees ?? {}).find(([dir, one]) => dir === e.init?.cwd || one.top === e.init?.cwd)?.[1]
+    if (program === 'git' && tree !== undefined) {
+      if (args.includes('--show-toplevel')) return said(`${tree.top}\n`)
+
+      return said(args.includes('status') ? tree.status : undefined)
+    }
     if (e.init?.cwd !== CWD) return said(undefined)
     if (program === 'grep') {
       const lines = (world.names ?? []).map(customTitle =>
@@ -364,6 +409,7 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
       return said(world.pr, world.pr === undefined ? 'no pull requests found for branch "feat/search"' : '')
     }
     if (world.status === undefined) return said(undefined)
+    if (args.includes('--show-toplevel')) return said(`${CWD}\n`)
     if (args.includes('rev-parse')) {
       // An old git prints a flag it does not know back, and relative paths.
       return said(world.isOldGit === true ? '--path-format=absolute\n.git\n.git\n' : `${GIT_DIR}\n/work/lumen/.git\n`)
@@ -388,6 +434,8 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     writes,
     panes,
     prompts,
+    /** Every agent whose messages were read, in order. */
+    looked: () => [...looked],
   }
 }
 

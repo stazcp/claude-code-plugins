@@ -20,7 +20,7 @@ except where the table says so.
 | [standup](#standup) | A Yesterday / Today / Blockers report from your real GitHub activity |
 | [coach](#coach) | A career coach with memory, kept in your brain vault (needs brain) |
 | [pulse](#pulse) | A markdown status board in the terminal for multi-step work |
-| [pulse-live](#pulse-live) | Optional mod for pulse: a row above the prompt that is current at every turn end, the whole board in a pane, and one record per chat on disk |
+| [pulse-live](#pulse-live) | Optional mod for pulse: a row above the prompt that is current at every turn end, the whole board in a pane with the agents out, the worktrees in use and every live chat, and one record per chat on disk |
 | [bro](#bro) | Say the last reply again, plainly, when it ran long or got technical |
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
@@ -262,8 +262,9 @@ brain set up first.
 work: the queue of units, the steps of the active one, and the one decision
 that needs you. Say "status" or "where are we" and it prints too, and it
 reprints on its own when something changes (a step finishes or fails, a PR is
-raised or merged). `✔` only for what it saw pass, no prose above the board,
-and detail only when you ask for a row. Finished units stay in the queue as
+raised or merged). `✔` only for what it saw pass, no prose above the board
+beyond a one- or two-sentence summary under its title, and detail only when
+you ask for a row. Finished units stay in the queue as
 `✔` rows with their end state (`merged`, `closed`, `done`); on a long queue
 they collapse into one `✔ +N done` row.
 
@@ -339,7 +340,10 @@ the question's answers are buttons: click one, or press its digit, and it is
 sent as your next prompt, only ever an answer the board offers. Opened on a
 chat with no board, the pane asks the model for one, so `/pulse` need not
 follow, and while the pane is on screen pulse prints one line in the chat
-instead of the board. The same
+instead of the board. The whole pane is a command panel too: the board's
+summary, the agents out (type, task, time out and the tool each last
+called), the worktrees the chat and its agents work in, and on `a` a
+read-only row for every live chat of the last week. The same
 record is kept per chat in `~/.claude/pulse/sessions/`, for a board app to
 read. It watches, and acts only on your own press or command; with
 orc-ledger installed too, each keeps its own row.

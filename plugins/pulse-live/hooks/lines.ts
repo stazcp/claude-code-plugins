@@ -1,6 +1,6 @@
 import type { Color } from 'claude-code'
 
-import type { Auto, Pr, PulseRecord, Step, Unit, Usage } from '../types'
+import type { Agent, Auto, Chat, Pr, PulseRecord, Step, Unit, Usage, Worktree } from '../types'
 
 /** A run of text in one style; with `href`, a link where the site draws them. */
 export type Span = { text: string; color?: Color; isDim?: true; isBold?: true; href?: string }
@@ -21,6 +21,8 @@ export type Line = {
   isWrapped?: true
   isHead?: true
   trail?: Span[]
+  /** The trail in fewer cells (the context fill as a figure), for a band short of room. */
+  trailShort?: Span[]
   choices?: Choice[]
   callout?: Line[]
 }
@@ -66,6 +68,23 @@ const METERED = 30
 export const CONTROL = 13
 const CONTROL_SHORT = 6
 export const ROOMY = 40
+// The same for the all-chats control, as `a: all chats` and as `a: back`;
+// and the fewest cells the head keeps before the band gives up the meter.
+const ALL = 14
+const ALL_SHORT = 9
+const HEAD_LEAST = 8
+// The longest an agent's type and a worktree's folder are in their tables,
+// and the most lines the summary takes.
+const TYPED = 16
+const FOLDER = 24
+const SUMMARY_LINES = 2
+// The longest a short tool input is: a command's first words, a file's name.
+const TOOL_WORDS = 3
+const TOOL_INPUT = 40
+// Where recon, the board app, shows a chat: its own page, by the chat's id.
+const RECON = 'http://127.0.0.1:4747/#/s/'
+const SAFE_ID = /^[A-Za-z0-9_-]+$/
+const TURNS: readonly string[] = ['idle', 'working', 'aborted', 'error', 'refusal']
 // What parts the pane's facts, the context fill from the cost in the band,
 // and what draws a section's rule.
 const SEGMENT = ' │ '
@@ -137,8 +156,12 @@ const head = (text: string, room: number) => {
   return kept
 }
 
-/** Text the model wrote, on one line: no control characters, no runs of spaces. */
-const flat = (text: string) => text.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
+/**
+ * Text the model wrote, on one line: no control characters (bidi ones
+ * included, which could reorder a row), no runs of spaces.
+ */
+const flat = (text: string) =>
+  text.replace(/[\s\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').trim()
 
 /** `text` in at most `room` cells, ending in an ellipsis when it is cut. */
 const cut = (text: string, room: number) => {
@@ -235,9 +258,7 @@ const factsOf = (auto: Auto, isWorking: boolean | undefined, isFull: boolean): S
     ...(isFull && (auto.ahead ?? 0) > 0 ? [[{ text: `${auto.ahead} ahead` }]] : []),
     ...(auto.pr === undefined ? [] : [prOf(auto.pr)]),
     ...(turn === undefined ? [] : [[turn]]),
-    ...(auto.agentsOut > 0
-      ? [[{ text: `${auto.agentsOut} agent${auto.agentsOut === 1 ? '' : 's'} out` }]]
-      : []),
+    ...(auto.agentsOut > 0 ? [[{ text: `${agentsCount(auto.agentsOut)} out` }]] : []),
   ]
 }
 
@@ -287,6 +308,8 @@ const ruleOf = (label: string, width: number): Line => ({
     { text: ` ${RULE.repeat(Math.max(0, width - sized(label) - 3))}`, color: 'subtle' },
   ],
 })
+
+const agentsCount = (n: number) => `${n} agent${n === 1 ? '' : 's'}`
 
 const joined = (groups: readonly Span[][], between: Span) =>
   groups.flatMap((group, i) => (i === 0 ? group : [between, ...group]))
@@ -546,22 +569,39 @@ const stripOf = (segments: readonly Span[][], width: number): Line[] => {
   return lines.map(spans => ({ spans }))
 }
 
-/** How the band draws its head: what is left of it, the trail, and the control as it has room for. */
-export type Band = { spans: Span[]; trail: Span[]; control: 'full' | 'short' | 'none' }
+/** How a band control is drawn: its whole label, its short one, or not at all. */
+export type Control = 'full' | 'short' | 'none'
+
+/** How the band draws its head: what is left of it, the trail, and the controls as it has room for. */
+export type Band = { spans: Span[]; trail: Span[]; control: Control; all: Control }
 
 /**
  * The head line laid out across a band `room` cells wide, a cell of padding
- * each side. The trail is kept whole; the pane's control is `m: minimize`
- * where the head fits beside it, else the short `m: −`; and the head is cut
- * to what is left. A pane narrower than `ROOMY` draws no control.
+ * each side. The pane's control is `m: minimize` where the head fits beside
+ * it, else the short `m: −`; with `hasAll`, the all-chats control beside it,
+ * `a: all chats` or `a: all`, follows suit. The trail is kept whole, save
+ * that with both controls short and under `HEAD_LEAST` cells left for the
+ * head it gives way to its short form. The head is cut to what is left. A
+ * pane narrower than `ROOMY` draws no control.
  */
-export const bandOf = ({ spans, trail = [] }: Line, room: number, hasControl: boolean): Band => {
+export const bandOf = (
+  { spans, trail = [], trailShort }: Line,
+  room: number,
+  hasControl: boolean,
+  hasAll = false,
+): Band => {
   const inner = room - 2
-  const trailed = trail.length === 0 ? 0 : sized(GAP) + spanned(trail)
-  const control = !hasControl ? 'none' : spanned(spans) + trailed + CONTROL <= inner ? 'full' : 'short'
-  const taken = trailed + (control === 'full' ? CONTROL : control === 'short' ? CONTROL_SHORT : 0)
+  const trailedOf = (shown: readonly Span[]) => (shown.length === 0 ? 0 : sized(GAP) + spanned(shown))
+  const trailed = trailedOf(trail)
+  const full = CONTROL + (hasAll ? ALL : 0)
+  const short = CONTROL_SHORT + (hasAll ? ALL_SHORT : 0)
+  const control: Control = !hasControl ? 'none' : spanned(spans) + trailed + full <= inner ? 'full' : 'short'
+  const all: Control = hasControl && hasAll ? control : 'none'
+  const isTight = hasAll && control === 'short' && inner - trailed - short < HEAD_LEAST
+  const shown = isTight && trailShort !== undefined ? trailShort : trail
+  const taken = trailedOf(shown) + (control === 'full' ? full : control === 'short' ? short : 0)
 
-  return { spans: fit(spans, Math.max(0, inner - taken)), trail, control }
+  return { spans: fit(spans, Math.max(0, inner - taken)), trail: shown, control, all }
 }
 
 /** How the pane is to draw the board. */
@@ -576,6 +616,12 @@ export type Pane = {
   answered?: Answered
   /** What became of the ask for a board `/pulse-live` made, while there is none. */
   asking?: string
+  /** This chat's agents out, as last looked at. */
+  agents?: readonly Agent[]
+  /** When the agents were looked at, which their time out is counted to. */
+  seenAt?: number
+  /** The worktrees this chat and its agents work in, its own first. */
+  worktrees?: readonly Worktree[]
 }
 
 /**
@@ -586,7 +632,7 @@ export type Pane = {
  */
 export const paneOf = (
   held: PulseRecord,
-  { width, isCompact, isShort, answered, asking }: Pane,
+  { width, isCompact, isShort, answered, asking, agents = [], seenAt = 0, worktrees = [] }: Pane,
 ): Line[] => {
   const { board, auto } = held
   const blank: Line = { spans: [] }
@@ -599,24 +645,39 @@ export const paneOf = (
   // The context fill and cost stay at the band's right, where nothing else
   // moves them: the fill a meter wherever the pane is wide enough for one.
   const usage = joined(usageSpans(held.usage, width >= METERED), { text: DOT, isDim: true })
+  const usageShort = joined(usageSpans(held.usage), { text: DOT, isDim: true })
   const headLine = (spans: Span[]): Line => ({
     spans,
     isHead: true,
     ...(usage.length === 0 ? {} : { trail: usage }),
+    ...(spanned(usageShort) < spanned(usage) ? { trailShort: usageShort } : {}),
   })
+  // Beside the transcript, whole, the agents out and the worktrees have
+  // sections of their own, and the summary its lines under the strip.
+  const isWhole = !isCompact && !isShort
+  const out = isWhole ? agentsLines(agents, seenAt, width) : []
   // A pane is not told whether a turn is running. Its facts are segments of
-  // a strip, which wraps between them.
+  // a strip, which wraps between them. The agents out are counted in it
+  // unless a section lists them.
   const factLine = stripOf(
     [
-      ...factsOf(auto, undefined, true),
+      ...factsOf(out.length > 0 ? { ...auto, agentsOut: 0 } : auto, undefined, true),
       ...(age === undefined ? [] : [[{ text: `board ${age}`, isDim: true as const }]]),
     ],
     width,
   )
+  // The chat's own worktree alone says nothing the strip does not.
+  const trees = isWhole && worktrees.length > 1 ? treesLines(worktrees, width) : []
+  const sections = [
+    ...(out.length === 0 ? [] : [ruleOf(`Agents (${agents.length} out)`, width), ...out]),
+    ...(trees.length === 0 ? [] : [ruleOf('Worktrees', width), ...trees]),
+  ]
+  const summary = isWhole && board?.summary !== undefined ? summaryLines(board.summary, width) : []
   if (board === undefined) {
     return [
       headLine(head),
       ...factLine,
+      ...sections,
       // An ask for a board says how it stands, minimized too; with none,
       // the whole pane says how to get one.
       ...(asking !== undefined
@@ -638,6 +699,7 @@ export const paneOf = (
             head,
             ...(counts.length === 0 ? [] : [counts]),
             ...(age === undefined ? [] : [[{ text: age, isDim: true as const }]]),
+            ...(agents.length === 0 ? [] : [[{ text: agentsCount(agents.length), isDim: true as const }]]),
           ],
           { text: GAP },
         ),
@@ -654,8 +716,298 @@ export const paneOf = (
   return [
     headLine(head),
     ...factLine,
+    ...summary,
+    ...sections,
     ...(board.units.length === 0 ? [] : [...rule('Queue'), ...unitsOf(board.units, width, isShort)]),
     ...(board.steps.length === 0 ? [] : [...rule('Steps'), ...stepsOf(board.steps, width, isShort)]),
     ...(asked.length === 0 ? [] : isShort ? asked : [{ spans: [], callout: asked }]),
+  ]
+}
+
+/** A time gone by, in its largest whole unit: `42s`, `4m`, `3h`, `2d`. */
+export const spanOf = (ms: number) => {
+  const gone = Math.max(0, ms)
+  const [n, unit] =
+    gone < MINUTE_MS
+      ? [gone / 1000, 's']
+      : gone < HOUR_MS
+        ? [gone / MINUTE_MS, 'm']
+        : gone < DAY_MS
+          ? [gone / HOUR_MS, 'h']
+          : [gone / DAY_MS, 'd']
+
+  return `${Math.floor(n)}${unit}`
+}
+
+/**
+ * A text the model wrote in at most `most` lines of `width` cells, broken
+ * between words; what does not fit ends the last line in an ellipsis.
+ */
+export const wrapped = (text: string, width: number, most: number): string[] => {
+  const lines: string[] = []
+  let line = ''
+  for (const word of flat(text).split(' ').filter(one => one !== '')) {
+    const next = line === '' ? word : `${line} ${word}`
+    if (sized(next) <= width) {
+      line = next
+      continue
+    }
+    if (line !== '') lines.push(line)
+    line = word
+  }
+  if (line !== '') lines.push(line)
+  const kept = lines.slice(0, most).map(one => cut(one, width))
+  if (lines.length > most && kept.length > 0) {
+    const last = kept.length - 1
+    kept[last] = sized(`${kept[last]}…`) <= width ? `${kept[last]}…` : cut(`${kept[last]}…`, width)
+  }
+
+  return kept
+}
+
+/** The board's summary, in at most two lines under the strip. */
+const summaryLines = (summary: string, width: number): Line[] =>
+  wrapped(summary, width, SUMMARY_LINES).map(text => ({ spans: [{ text }] }))
+
+/** An agent type without its plugin: `orc:tier-max` is `tier-max`. */
+const typeOf = (type: string) => flat(type).split(':').at(-1) || 'agent'
+
+const basenameOf = (path: string) => path.replace(/\/+$/, '').split('/').at(-1) || path
+
+/**
+ * A tool call, short: its name and a little of its input, as `Bash git
+ * status -s`, `Read lines.ts`, `Grep agentsOf`. A tool whose input says
+ * nothing short is its name alone; an MCP tool, its own name.
+ */
+export const toolOf = (tool: string, input: Record<string, unknown>) => {
+  const text = (key: string) => (typeof input[key] === 'string' ? flat(input[key] as string) : '')
+  const words = (said: string) => said.split(' ').slice(0, TOOL_WORDS).join(' ')
+  const host = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? ''
+  const name = tool.startsWith('mcp__') ? (tool.split('__').at(-1) ?? tool) : tool
+  const said =
+    tool === 'Bash' || tool === 'PowerShell'
+      ? words(text('command'))
+      : ['Read', 'Edit', 'Write', 'MultiEdit'].includes(tool)
+        ? basenameOf(text('file_path'))
+        : tool === 'NotebookEdit'
+          ? basenameOf(text('notebook_path'))
+          : tool === 'Grep' || tool === 'Glob'
+            ? text('pattern')
+            : tool === 'WebFetch'
+              ? host(text('url'))
+              : tool === 'WebSearch'
+                ? text('query')
+                : tool === 'Agent' || tool === 'Task'
+                  ? text('description')
+                  : tool === 'Skill'
+                    ? text('skill')
+                    : ''
+
+  return cut(flat(said === '' ? name : `${name} ${said}`), TOOL_INPUT)
+}
+
+const AGENT_SYMS: Record<string, Span> = {
+  running: { text: '▶', color: 'claude' },
+  waiting: { text: '◆', color: 'warning' },
+}
+
+/**
+ * The agents out, a row each: how it stands, its type, how long it has been
+ * out, what it is doing and the tool it last called.
+ *   ▶ tier-max  4m  Review the parser         Bash git diff
+ */
+const agentsLines = (agents: readonly Agent[], seenAt: number, width: number): Line[] =>
+  capped(
+    agents.map(agent => ({ ...agent, sym: agent.status })),
+    false,
+    shown => {
+      const types = widest(shown.map(agent => typeOf(agent.type)), TYPED)
+      const ages = shown.map(agent => (agent.startTime > 0 ? spanOf(seenAt - agent.startTime) : ''))
+      const aged = widest(ages, 4)
+      const tools = shown.map(agent => flat(agent.tool ?? ''))
+      const hasTools = tools.some(tool => tool !== '')
+      const room =
+        width - 2 - types - GAP.length - (aged > 0 ? aged + GAP.length : 0) - (hasTools ? GAP.length : 0)
+      const [whats, tooled] = shared(
+        shown.map(agent => flat(agent.what)),
+        tools,
+        width,
+        room,
+      )
+
+      return shown.map((agent, i) => ({
+        spans: [
+          { ...(AGENT_SYMS[agent.status] ?? { text: '·' }), text: `${AGENT_SYMS[agent.status]?.text ?? '·'} ` },
+          { text: pad(cut(typeOf(agent.type), types), types), isBold: true as const },
+          ...(aged > 0 ? [{ text: `${GAP}${pad(ages[i] ?? '', aged)}`, isDim: true as const }] : []),
+          { text: `${GAP}${hasTools ? pad(cut(flat(agent.what), whats), whats) : cut(flat(agent.what), Math.max(4, room))}` },
+          ...(hasTools ? [{ text: `${GAP}${cut(tools[i] ?? '', tooled)}`, isDim: true as const }] : []),
+        ],
+      }))
+    },
+  )
+
+/**
+ * The worktrees, a row each: its folder, its branch, and its changed files.
+ *   lumen-wt     feat/search       2 changed
+ */
+const treesLines = (worktrees: readonly Worktree[], width: number): Line[] => {
+  if (worktrees.length === 0) return []
+  const names = worktrees.map(tree => cut(flat(basenameOf(tree.top)), FOLDER))
+  const branches = worktrees.map(tree => flat(tree.branch ?? '(detached)'))
+  const dirties = worktrees.map(tree => (tree.dirty > 0 ? `${tree.dirty} changed` : 'clean'))
+  const dirtied = widest(dirties, width)
+  const [named, branched] = shared(names, branches, width, width - GAP.length * 2 - dirtied)
+
+  return worktrees.map((tree, i) => ({
+    spans: [
+      { text: pad(cut(names[i] ?? '', named), named), isBold: true as const },
+      { text: `${GAP}${pad(cut(branches[i] ?? '', branched), branched)}` },
+      {
+        text: `${GAP}${dirties[i] ?? ''}`,
+        ...(tree.dirty > 0 ? { color: 'warning' as const } : { isDim: true as const }),
+      },
+    ],
+  }))
+}
+
+/**
+ * One chat from its record as read from disk, or none: a record that is not
+ * one, or of a chat that has ended.
+ */
+export const chatOf = (raw: unknown): Chat | undefined => {
+  const record = (raw ?? {}) as Record<string, unknown>
+  const auto = (record.auto ?? {}) as Record<string, unknown>
+  const board = (record.board ?? undefined) as Record<string, unknown> | undefined
+  const { sessionId, product, name, updatedAt } = record
+  const isText = (value: unknown): value is string => typeof value === 'string'
+  if (record.v !== 1 || !isText(sessionId) || sessionId === '' || !isText(product)) return undefined
+  if (typeof auto !== 'object' || auto === null || auto.endedAt !== undefined) return undefined
+  const turn = (isText(auto.turn) && TURNS.includes(auto.turn) ? auto.turn : 'idle') as Chat['turn']
+  const lastTurnAt = isText(auto.lastTurnAt) ? auto.lastTurnAt : ''
+  const at = (value: unknown) => (isText(value) ? Date.parse(value) || 0 : 0)
+  const rowsOf = (value: unknown) =>
+    (Array.isArray(value) ? value : []).flatMap(row => {
+      const sym = (row as { sym?: unknown } | null)?.sym
+
+      return isText(sym) ? [sym] : []
+    })
+  const steps = rowsOf(board?.steps)
+  const asked = (board?.needsYou ?? undefined) as { question?: unknown } | undefined
+  const title = flat(isText(name) ? name : isText(board?.title) ? board.title : '')
+  const percent = ((record.usage ?? {}) as { contextPercent?: unknown }).contextPercent
+  const agentsOut = Number.isInteger(auto.agentsOut) && (auto.agentsOut as number) > 0 ? (auto.agentsOut as number) : 0
+
+  return {
+    sessionId,
+    product,
+    title: title.toLowerCase() === flat(product).toLowerCase() ? '' : title,
+    turn,
+    syms: steps.length > 0 ? steps : rowsOf(board?.units),
+    ...(isText(asked?.question) && asked.question.trim() !== '' ? { question: asked.question } : {}),
+    ...(typeof percent === 'number' && Number.isFinite(percent) ? { contextPercent: Math.round(percent) } : {}),
+    agentsOut,
+    lastTurnAt,
+    lastAt: Math.max(at(updatedAt), at(auto.lastTurnAt), at(auto.turnStartedAt)),
+  }
+}
+
+/** As recon sorts them: the chats that need you first, then the latest active, then by id. */
+export const sortChats = (chats: readonly Chat[]): Chat[] =>
+  [...chats].sort((a, b) => {
+    const asked = Number(b.question !== undefined) - Number(a.question !== undefined)
+    if (asked !== 0) return asked
+    if (b.lastAt !== a.lastAt) return b.lastAt - a.lastAt
+
+    return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0
+  })
+
+/** How a chat stands, as one symbol: needs you, working, failed, else quiet. */
+const chatSym = (chat: Chat): Span =>
+  chat.question !== undefined
+    ? colored('◆')
+    : chat.turn === 'working' || chat.agentsOut > 0
+      ? colored('▶')
+      : chat.turn === 'idle'
+        ? colored('·')
+        : colored('✖')
+
+/**
+ * Every chat, a row each, this one marked `›`: how it stands, its product
+ * and title (a link to its page in recon), its symbols counted, then its
+ * question, else its agents out, else how long it has been quiet, and its
+ * context fill last, so a narrow row loses the fill before the question.
+ *   › ◆ lumen  Search rework  ✔3 ▶1  needs you: Fix locale here or later?  ctx 42%
+ *     · shop  CSV export  ✔4  idle 2h  ctx 12%
+ */
+export const chatsOf = (
+  chats: readonly Chat[],
+  { width, now, self, isShort }: { width: number; now: number; self: string; isShort: boolean },
+): Line[] => {
+  const shown = isShort ? chats.slice(0, SHORT + 2) : chats.slice(0, ROWS)
+  const rows = shown.map((chat): Line => {
+    const isSelf = chat.sessionId === self
+    const href = SAFE_ID.test(chat.sessionId) ? `${RECON}${chat.sessionId}` : undefined
+    const linked = (text: string): Span => ({ text, ...(href === undefined ? {} : { href }) })
+    const title = cut(chat.title, NAMED)
+    const product = cut(flat(chat.product), NAMED / 2)
+    const counts = joined(countsOf(chat.syms.map(sym => ({ sym }))), { text: ' ' })
+    const percent = chat.contextPercent
+    const age = Date.parse(chat.lastTurnAt)
+    const quiet = `${chat.turn === 'idle' ? 'idle' : `last turn ${chat.turn}`}${Number.isNaN(age) ? '' : ` ${spanOf(now - age)}`}`
+    const tail: Span[] =
+      chat.question !== undefined
+        ? [{ text: 'needs you: ', color: 'warning', isBold: true }, { text: flat(chat.question) }]
+        : chat.agentsOut > 0
+          ? [{ text: `${agentsCount(chat.agentsOut)} out` }]
+          : chat.turn === 'working'
+            ? [{ text: 'working', color: 'claude' }]
+            : [{ text: quiet, isDim: true }]
+
+    const sym = chatSym(chat)
+
+    return {
+      spans: fit(
+        [
+          isSelf ? { text: '› ', color: 'claude', isBold: true } : { text: '  ' },
+          { ...sym, text: `${sym.text} ` },
+          ...joined(
+            [
+              [title === '' ? { ...linked(product), isBold: true } : { text: product, isBold: true }],
+              ...(title === '' ? [] : [[linked(title)]]),
+              ...(counts.length === 0 ? [] : [counts]),
+              tail,
+              ...usageSpans(percent === undefined ? undefined : { contextPercent: percent }),
+            ],
+            { text: GAP },
+          ),
+        ],
+        width,
+      ),
+    }
+  })
+
+  return [
+    ...rows,
+    ...(chats.length > shown.length
+      ? [{ spans: [{ text: `+${chats.length - shown.length} more`, isDim: true as const }] }]
+      : []),
+  ]
+}
+
+/** The all-chats view: the head on its band, then every chat under a rule. */
+export const allOf = (
+  held: PulseRecord,
+  chats: readonly Chat[],
+  { width, now, isShort }: { width: number; now: number; isShort: boolean },
+): Line[] => {
+  const [head] = paneOf(held, { width, isCompact: false, isShort })
+
+  return [
+    ...(head === undefined ? [] : [head]),
+    ...(isShort ? [] : [ruleOf(`Chats (${chats.length})`, width)]),
+    ...(chats.length === 0
+      ? [{ spans: [{ text: 'No chats in the last 7 days.', isDim: true as const }] }]
+      : chatsOf(chats, { width, now, self: held.sessionId, isShort })),
   ]
 }

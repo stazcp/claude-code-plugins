@@ -11,6 +11,8 @@ export type Step = { name: string; sym: string; fact: string }
  */
 export type Board = {
   title: string
+  /** One or two plain sentences on what is going on now; absent before pulse 0.8.0. */
+  summary?: string
   units: Unit[]
   steps: Step[]
   needsYou?: { question: string; answers: string[] }
@@ -104,6 +106,56 @@ export type PulseRecord = {
 /** How the pane stands: the whole board, a few lines of it, or not up. */
 export type View = 'closed' | 'full' | 'compact'
 
+/** One agent out (pending, running or waiting), as the pane lists it. */
+export type Agent = {
+  id: string
+  status: string
+  /** Its agent type, as spawned (`orc:tier-max`, `Explore`). */
+  type: string
+  /** Its latest progress summary, else the Agent call's description. */
+  what: string
+  /** When it started, in milliseconds since the epoch. */
+  startTime: number
+  /** The folder it works in. */
+  cwd?: string
+  /** The tool it last called, short: `Bash git status`, `Read lines.ts`. */
+  tool?: string
+}
+
+/** This chat's agents out, as last looked at, and when. */
+export type Agents = { sessionId: string; at: number; rows: Agent[] }
+
+/** One worktree the chat or its agents work in. */
+export type Worktree = { top: string; branch?: string; dirty: number }
+
+/** The worktrees of this chat: its own root first, then its agents'. */
+export type Worktrees = { sessionId: string; rows: Worktree[] }
+
+/** One chat as the pane's all-chats view lists it, from its record. */
+export type Chat = {
+  sessionId: string
+  product: string
+  /** The chat's name, else its board's title; '' for neither. */
+  title: string
+  turn: Auto['turn']
+  /** The board's symbols, from its steps when it has them, else its queue. */
+  syms: string[]
+  /** The board's open question. */
+  question?: string
+  contextPercent?: number
+  agentsOut: number
+  /** When its last turn ended. */
+  lastTurnAt: string
+  /** Its last activity: the latest of `updatedAt`, `lastTurnAt` and `turnStartedAt`, in ms. */
+  lastAt: number
+}
+
+/** Every live chat of the last week, sorted, and when they were read. */
+export type Chats = { at: number; rows: Chat[] }
+
+/** What the pane's body shows: this chat's board, or every chat's row. */
+export type Panel = 'board' | 'all'
+
 /** `gh` answers by `<cwd>\n<branch>`, each with when it was asked. */
 export type PrCache = Record<string, { at: number; pr: Pr | null }>
 
@@ -137,6 +189,14 @@ declare module 'claude-code' {
       vouched: Shaped<{ sessionId: string; text: string; at: number } | null>
       /** Board texts a subagent's tool call was seen to write: never vouched for. */
       foreign: Shaped<{ sessionId: string; texts: string[] } | null>
+      /** This chat's agents out, as the open pane last looked. */
+      agents: Shaped<Agents | null>
+      /** The worktrees this chat and its agents work in, as last read. */
+      worktrees: Shaped<Worktrees | null>
+      /** Every live chat of the last week, for the all-chats view. */
+      chats: Shaped<Chats | null>
+      /** Whether the pane shows this chat's board or every chat. */
+      panel: Panel
     }
   }
 }

@@ -1,8 +1,25 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { AgentInfo, EngineInterface, Register } from 'claude-code'
 
-import type { Auto, Board, Pr, PrCache, PulseRecord, Step, Unit, Usage, View } from '../types'
-import { ROOMY, askedOf, bandOf, fit, labelOf, offered, paneOf, rowOf } from './lines'
+import type {
+  Agent,
+  Agents,
+  Auto,
+  Board,
+  Chat,
+  Chats,
+  Panel,
+  Pr,
+  PrCache,
+  PulseRecord,
+  Step,
+  Unit,
+  Usage,
+  View,
+  Worktree,
+  Worktrees,
+} from '../types'
+import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, sortChats, toolOf } from './lines'
 import type { Answered, Line, Span } from './lines'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
@@ -101,6 +118,14 @@ const isTheirs = (origin: unknown, isMeta: unknown) => {
 }
 // How many board texts a subagent was seen to write are kept.
 const FOREIGN = 20
+// The least time between two looks at what one running agent last called,
+// and how many of its newest messages a look reads.
+const TOOL_MS = 5_000
+const TOOL_LOOK = 4
+// The all-chats view lists the chats active in the last week.
+const WEEK_MS = 7 * 86_400_000
+// The most of a chat's record the all-chats view reads; a bigger file is no record.
+const RECORD_BYTES = 1_000_000
 
 const prCache = atom({ plugin: 'pulse-live', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
@@ -150,6 +175,16 @@ const foreign = atom(
   null as { sessionId: string; texts: string[] } | null,
   { shape: 'foreign-1' },
 )
+// What the open pane lists beside the board: this chat's agents out, the
+// worktrees it and they work in, and, in the all-chats view, every chat.
+const agentsNow = atom({ plugin: 'pulse-live', key: 'agents' } as const, null as Agents | null, {
+  shape: 'agents-1',
+})
+const trees = atom({ plugin: 'pulse-live', key: 'worktrees' } as const, null as Worktrees | null, {
+  shape: 'worktrees-1',
+})
+const chats = atom({ plugin: 'pulse-live', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
+const panel = atom({ plugin: 'pulse-live', key: 'panel' } as const, 'board' as Panel)
 
 /**
  * The session's context fill and cost as the engine itself counts them (the
@@ -284,7 +319,7 @@ const boardOf = (json: string): Board | undefined => {
   try {
     const raw = JSON.parse(json) as Record<string, unknown> | null
     if (typeof raw !== 'object' || raw === null) return undefined
-    const { title, units, steps, needsYou, writtenAt, sessionId } = raw
+    const { title, summary, units, steps, needsYou, writtenAt, sessionId } = raw
     if (!isText(title) || !Array.isArray(units)) return undefined
     const asked = (needsYou ?? {}) as Record<string, unknown>
     // The model writes its own answers, and one of them may be sent as the
@@ -306,6 +341,7 @@ const boardOf = (json: string): Board | undefined => {
             needsYou: { question: asked.question, answers },
           }
         : {}),
+      ...(isText(summary) && summary.trim() !== '' ? { summary } : {}),
       ...(isText(writtenAt) ? { writtenAt } : {}),
       ...(isText(sessionId) ? { sessionId } : {}),
     }
@@ -599,6 +635,16 @@ let pulseSeq = 0
 let endSeq = 0
 // True while the open pane looks for a board on the clock.
 let isWatching = false
+// True while the open pane looks at the agents out on the clock.
+let isTracking = false
+// When each running agent's latest tool was last looked for.
+const toolAt = new Map<string, number>()
+// Each folder's worktree, as `git rev-parse --show-toplevel` said once.
+const tops = new Map<string, string>()
+// The agents (and their folders) the worktrees were last read for.
+let treesFor: string | undefined
+// Each record file of the all-chats view as last read, by its size and time.
+const chatFiles = new Map<string, { stamp: string; chat: Chat | undefined }>()
 
 /**
  * Writes this chat's record, and answers with the chat, folder and branch it
@@ -680,7 +726,7 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
     .panes()
     .then(panes => panes.find(one => one.id === PANE))
     .catch(() => undefined)
-  if (up === undefined) await update($, view, () => 'closed' as const).catch(() => undefined)
+  if (up === undefined) await closeView($).catch(() => undefined)
   const shown_ = await read($, view)
   const pane: View = up !== undefined && up.isShown && up.isPlaced ? shown_ : 'closed'
   const [workspace, surface, socket, usage] = await Promise.all([
@@ -787,8 +833,14 @@ const end = ($: EngineInterface, sessionId: string, isEnd = true) => {
 const record = async ($: EngineInterface, turn?: Auto['turn']) => {
   const on = await queued($, turn)
   // A pane still up for a chat that a /clear or a resume put in its place
-  // looks for that chat's board from its first turn.
-  if ((await read($, view)) !== 'closed') watch($)
+  // looks for that chat's board from its first turn. Its worktrees are read
+  // again as a turn ends.
+  if ((await read($, view)) !== 'closed') {
+    watch($)
+    track($)
+    // Not waited for: a turn does not start or end behind git and the agents.
+    void survey($, isEnded(turn)).catch(() => undefined)
+  }
   if (on?.branch === undefined) return
   const { sessionId, cwd, branch } = on
   void refresh($, cwd, branch)
@@ -801,10 +853,21 @@ const record = async ($: EngineInterface, turn?: Auto['turn']) => {
  * pulse skill knows whether a board it writes is on screen. A pane that is
  * up looks for a new board on the clock.
  */
+/** The pane is not up: when it is next shown, it shows this chat's board. */
+const closeView = async ($: EngineInterface) => {
+  await update($, view, () => 'closed' as const)
+  await update($, panel, () => 'board' as const)
+}
+
 const show = async ($: EngineInterface, next: View) => {
-  await update($, view, () => next)
+  if (next === 'closed') await closeView($)
+  else await update($, view, () => next)
   await queued($).catch(() => undefined)
-  if (next !== 'closed') watch($)
+  if (next !== 'closed') {
+    watch($)
+    track($)
+    await survey($, true).catch(() => undefined)
+  }
 }
 
 /**
@@ -829,6 +892,207 @@ const watch = ($: EngineInterface) => {
     if (board !== undefined && JSON.stringify(board) !== JSON.stringify(held.board)) {
       await queued($, undefined, sessionId)
     }
+    $.clock.after(POLL_MS, () => void tick().catch(stop))
+  }
+  $.clock.after(POLL_MS, () => void tick().catch(stop))
+}
+
+/** The tool an agent last called, short, from its newest messages; undefined when none can be read. */
+const latestTool = async ($: EngineInterface, agentId: string) => {
+  const found = await $.session.messages({ agentId, last: TOOL_LOOK }).catch(() => undefined)
+  if (!Array.isArray(found)) return undefined
+  for (const message of [...found].reverse()) {
+    const use = (message.toolUses ?? []).at(-1)
+    if (use !== undefined && isText(use.tool)) return toolOf(use.tool, use.input ?? {})
+  }
+
+  return undefined
+}
+
+/** The agents out of those the engine lists, each keeping the tool it was last seen calling. */
+const agentsOf = (listed: readonly AgentInfo[], was: readonly Agent[]): Agent[] =>
+  listed.flatMap(one => {
+    const { id, status, type, label, description, startTime, cwd } = one as Partial<AgentInfo>
+    if (!isText(id) || !isText(status) || !OUT.has(status)) return []
+    const tool = was.find(row => row.id === id)?.tool
+    const what = isText(label) && label.trim() !== '' ? label : isText(description) ? description : ''
+
+    return [
+      {
+        id,
+        status,
+        type: isText(type) ? type : 'agent',
+        what,
+        startTime: typeof startTime === 'number' && Number.isFinite(startTime) ? startTime : 0,
+        ...(isText(cwd) && cwd.startsWith('/') ? { cwd } : {}),
+        ...(tool === undefined ? {} : { tool }),
+      },
+    ]
+  })
+
+/**
+ * Looks at this chat's agents out: one gone (completed, failed, killed,
+ * idle) leaves the list. While the whole board is on screen, a running
+ * agent's latest tool is looked for too, at most once every `TOOL_MS`.
+ */
+const sweep = async ($: EngineInterface) => {
+  const [sessionId, listed, at, shown, which, was] = await Promise.all([
+    $.session.id(),
+    $.agent.list().catch(() => [] as AgentInfo[]),
+    $.clock.now(),
+    read($, view),
+    read($, panel),
+    read($, agentsNow),
+  ])
+  const before = was?.sessionId === sessionId ? was.rows : []
+  const found = agentsOf(listed, before)
+  const isLooking = shown === 'full' && which === 'board'
+  const rows = await Promise.all(
+    found.map(async row => {
+      const last = toolAt.get(row.id)
+      if (!isLooking || row.status !== 'running' || (last !== undefined && at - last < TOOL_MS)) return row
+      toolAt.set(row.id, at)
+      const tool = await latestTool($, row.id)
+
+      return tool === undefined ? row : { ...row, tool }
+    }),
+  )
+  for (const id of toolAt.keys()) if (!rows.some(row => row.id === id)) toolAt.delete(id)
+  // None out, and none before: nothing to draw again.
+  if (rows.length > 0 || before.length > 0 || was?.sessionId !== sessionId) {
+    await update($, agentsNow, () => ({ sessionId, at, rows }))
+  }
+
+  return { sessionId, rows }
+}
+
+/** The worktree a folder is in, by its top level; undefined outside git or when git does not say. */
+const topOf = async ($: EngineInterface, dir: string) => {
+  const known = tops.get(dir)
+  if (known !== undefined) return known
+  const said = (await run($, ['git', 'rev-parse', '--show-toplevel'], { cwd: dir, timeoutMs: GIT_MS }))?.trim()
+  if (said === undefined || !said.startsWith('/')) return undefined
+  tops.set(dir, said)
+
+  return said
+}
+
+/**
+ * Reads the worktrees this chat works in: its own root first, then each of
+ * its agents' folders, one to a worktree, each with one `git status`.
+ */
+const readTrees = async ($: EngineInterface, sessionId: string, rows: readonly Agent[]) => {
+  const root = await $.session.root().catch(() => $.session.cwd())
+  const dirs = [...new Set([root, ...rows.flatMap(row => (row.cwd === undefined ? [] : [row.cwd]))])]
+  const found = await Promise.all(dirs.map(dir => topOf($, dir).catch(() => undefined)))
+  const unique = [...new Set(found.filter(isText))]
+  const statuses = await Promise.all(
+    unique.map(async (top): Promise<Worktree[]> => {
+      const status = await run($, ['git', '--no-optional-locks', 'status', '--porcelain=v2', '--branch'], {
+        cwd: top,
+        timeoutMs: GIT_MS,
+      })
+      if (status === undefined) return []
+      const { branch, dirty } = gitOf(status)
+
+      return [{ top, ...(branch === undefined ? {} : { branch }), dirty }]
+    }),
+  )
+  await update($, trees, () => ({ sessionId, rows: statuses.flat() }))
+}
+
+/**
+ * Reads every chat's record for the all-chats view: those active in the
+ * last week that have not ended, sorted as recon sorts them. A file whose
+ * size and time have not moved is not read again, one that does not parse
+ * (met part written) keeps what it last said, and one over `RECORD_BYTES`
+ * is not read at all.
+ */
+const readChats = async ($: EngineInterface) => {
+  const [home, now, held, sessionId] = await Promise.all([
+    $.env.get('HOME'),
+    $.clock.now(),
+    read($, kept),
+    $.session.id(),
+  ])
+  if (home === undefined || home === '') return
+  const dir = `${home}/.claude/pulse/sessions`
+  const entries = await $.fs.list(dir).catch(() => [])
+  const since = now - WEEK_MS
+  const files = entries.filter(entry => entry.kind === 'file' && entry.name.endsWith('.json'))
+  // Forget the files that are gone.
+  for (const name of chatFiles.keys()) if (!files.some(entry => entry.name === name)) chatFiles.delete(name)
+  const found = await Promise.all(
+    files
+      // A file last written before the week began holds no chat active in it,
+      // and one too big to be a record is not read.
+      .filter(entry => (entry.mtimeMs === 0 || entry.mtimeMs >= since) && entry.size <= RECORD_BYTES)
+      .map(async entry => {
+        const stamp = `${entry.mtimeMs}:${entry.size}`
+        const was = chatFiles.get(entry.name)
+        if (entry.mtimeMs > 0 && was?.stamp === stamp) return was.chat
+        const raw = await $.fs
+          .read(`${dir}/${entry.name}`)
+          .then(text => JSON.parse(text) as unknown)
+          .catch(() => undefined)
+        if (raw === undefined) return was?.chat
+        const chat = chatOf(raw)
+        chatFiles.set(entry.name, { stamp, chat })
+
+        return chat
+      }),
+  )
+  // This chat's own as this process last wrote it, which the disk may lag.
+  const own = held?.sessionId === sessionId ? chatOf(held) : undefined
+  const listed = found.filter((chat): chat is Chat => chat !== undefined && chat.sessionId !== own?.sessionId)
+  const rows = sortChats([...listed, ...(own === undefined ? [] : [own])].filter(chat => chat.lastAt >= since))
+  await update($, chats, () => ({ at: now, rows }))
+}
+
+// The looks for the open pane, one after another, so an older one's slower
+// read never lands over a newer one's.
+let surveying: Promise<void> = Promise.resolve()
+
+/**
+ * One look for the open pane, once the look before it is done: the agents
+ * out; the worktrees, when the agents (or their folders) changed or
+ * `isFresh` asks; and every chat, while that view is up. A minimized pane
+ * counts the agents and reads nothing else.
+ */
+const survey = ($: EngineInterface, isFresh = false) => {
+  const next = surveying.then(() => look($, isFresh))
+  surveying = next.catch(() => undefined)
+
+  return next
+}
+
+const look = async ($: EngineInterface, isFresh: boolean) => {
+  if ((await read($, view)) === 'closed') return
+  const { sessionId, rows } = await sweep($)
+  const [shown, which] = await Promise.all([read($, view), read($, panel)])
+  if (shown !== 'full') return
+  const key = [sessionId, ...rows.map(row => `${row.id}\n${row.cwd ?? ''}`).sort()].join('\n')
+  if (isFresh || key !== treesFor) {
+    treesFor = key
+    await readTrees($, sessionId, rows).catch(() => undefined)
+  }
+  if (which === 'all') await readChats($).catch(() => undefined)
+}
+
+/**
+ * While the pane is up, looks again every few seconds (`survey`). It reads
+ * and never sends, and stops once the pane is not up or the chat has ended.
+ */
+const track = ($: EngineInterface) => {
+  if (isTracking) return
+  isTracking = true
+  const stop = () => {
+    isTracking = false
+  }
+  const tick = async () => {
+    const [shown, sessionId] = await Promise.all([read($, view), $.session.id()])
+    if (shown === 'closed' || sessionId === ended) return stop()
+    await survey($)
     $.clock.after(POLL_MS, () => void tick().catch(stop))
   }
   $.clock.after(POLL_MS, () => void tick().catch(stop))
@@ -1069,8 +1333,11 @@ export const register: Register = on => {
       .panes()
       .then(panes => panes.some(pane => pane.id === PANE))
       .catch(() => false)
-    if (!isUp) await update($, view, () => 'closed' as const).catch(() => undefined)
-    else if ((await read($, view)) !== 'closed') watch($)
+    if (!isUp) await closeView($).catch(() => undefined)
+    else if ((await read($, view)) !== 'closed') {
+      watch($)
+      track($)
+    }
     // A turn's end missed while this mod was off would leave every answer
     // refused. An engine that says the session is not busy settles it; one
     // that does not say leaves what is kept.
@@ -1107,7 +1374,7 @@ export const register: Register = on => {
     // This mod alone turned off: its pane is drawn by nothing from now on.
     else if (e.reason === 'unload') {
       // Nothing draws the pane from now on, and nothing looks for boards.
-      await update($, view, () => 'closed' as const).catch(() => undefined)
+      await closeView($).catch(() => undefined)
       await end($, e.sessionId, false).catch(() => undefined)
     }
 
@@ -1417,18 +1684,33 @@ export const register: Register = on => {
     const was = (await read($, answered)) ?? undefined
     const note = (await read($, asking)) ?? undefined
     const width = Math.max(NARROW, e.props.bodyColumns)
+    const [sessionId, which, out, worktrees, listed] = await Promise.all([
+      $.session.id(),
+      read($, panel),
+      read($, agentsNow),
+      read($, trees),
+      read($, chats),
+    ])
+    // Only this chat's own agents and worktrees, never a chat's before a /clear.
+    const agents = out?.sessionId === sessionId ? out : undefined
+    const isShort = e.props.placement === 'inline'
+    const isAll = which === 'all' && !isCompact && held !== null
     const lines: Line[] =
       held === null
         ? [{ spans: [{ text: NO_RECORD, isDim: true }], isWrapped: true }]
         : e.props.placement === 'widget'
           ? [{ spans: rowOf(held, undefined) }]
-          : paneOf(held, {
-              width,
-              isCompact,
-              isShort: e.props.placement === 'inline',
-              ...(was === undefined ? {} : { answered: was }),
-              ...(note === undefined ? {} : { asking: note }),
-            })
+          : isAll
+            ? allOf(held, listed?.rows ?? [], { width, now: listed?.at ?? 0, isShort })
+            : paneOf(held, {
+                width,
+                isCompact,
+                isShort,
+                ...(was === undefined ? {} : { answered: was }),
+                ...(note === undefined ? {} : { asking: note }),
+                ...(agents === undefined ? {} : { agents: agents.rows, seenAt: agents.at }),
+                ...(worktrees?.sessionId === sessionId ? { worktrees: worktrees.rows } : {}),
+              })
     // The question the buttons are drawn for: a press checks it is still the board's.
     const drawn = askedOf(held)
 
@@ -1487,7 +1769,8 @@ export const register: Register = on => {
       // The head on its band: the title at the left, cut first; at the right
       // the context fill and cost, then the pane's own control, short where
       // room is.
-      const band = bandOf(line, room, room >= ROOMY)
+      // The all-chats view keeps its way back however narrow the pane.
+      const band = bandOf(line, room, room >= ROOMY || isAll, !isCompact && e.props.placement !== 'widget')
 
       return (
         <Box justifyContent="space-between" backgroundColor={BAND} paddingX={1}>
@@ -1498,6 +1781,23 @@ export const register: Register = on => {
           {(band.trail.length > 0 || band.control !== 'none') && (
             <Box gap={2}>
               {band.trail.length > 0 && <Text wrap="truncate-end">{textsOf(band.trail)}</Text>}
+              {band.all !== 'none' && (
+                <Button
+                  key="all"
+                  label={band.all === 'full' ? (isAll ? 'this chat' : 'all chats') : isAll ? 'back' : 'all'}
+                  hotkey="a"
+                  plain
+                  dimColor
+                  onPress={async () => {
+                    const next = (await read($, panel)) === 'all' ? 'board' : 'all'
+                    await update($, panel, () => next)
+                    // Read before it is drawn, then again every few seconds.
+                    if (next === 'all') await readChats($).catch(() => undefined)
+                    else await survey($).catch(() => undefined)
+                    track($)
+                  }}
+                />
+              )}
               {band.control !== 'none' && (
                 <Button
                   key="size"
