@@ -72,6 +72,8 @@ const UNASKED = 'Could not ask for a board: ask for /pulse.'
 const MISSED =
   'Asked for a board, and none came back. Pulse 0.4.0 or later writes one where this pane reads it: check it is installed and its Bash call allowed, then ask for /pulse.'
 const CUT = 'Asked for a board, but the turn ended before one came: open the pane again to ask again.'
+// The consent a press of the band's refresh sends `ASK` with.
+const REFRESHED = 'Pressed refresh on the pulse board, which asks for the board again'
 // How often an open pane looks for a board written since the record was: a
 // board printed mid-turn shows without waiting for the turn to end. Reading
 // only; nothing is ever sent on the clock's account.
@@ -185,6 +187,12 @@ const trees = atom({ plugin: 'pulse-live', key: 'worktrees' } as const, null as 
 })
 const chats = atom({ plugin: 'pulse-live', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
 const panel = atom({ plugin: 'pulse-live', key: 'panel' } as const, 'board' as Panel)
+// The refresh press whose prompt is on its way in, by its number; none
+// between. Taken before anything else, so of two presses one sends; given
+// up when the prompt is in or the turn ends, or the send failed.
+const refreshing = atom({ plugin: 'pulse-live', key: 'refreshing' } as const, null as number | null)
+// The number the next refresh press takes.
+let presses = 0
 
 /**
  * The session's context fill and cost as the engine itself counts them (the
@@ -1300,6 +1308,45 @@ const ask = async ($: EngineInterface): Promise<'asked' | 'asking' | 'no'> => {
   return 'asked'
 }
 
+/**
+ * The band's refresh: asks the model for the board again, as the person's
+ * own prompt (`ASK`), and says whether it went. Only between turns, and never
+ * queued: a press while a turn runs, or while an earlier press's prompt is
+ * still on its way in, does nothing. Being the person's prompt, it closes the
+ * question on screen as any prompt of theirs does; the board the model prints
+ * back asks it again if it is still open. With no board yet, the pane says
+ * one is asked for, and at the turn's end what came of it, as `/pulse-live`'s
+ * own ask does.
+ */
+const refreshBoard = async ($: EngineInterface) => {
+  presses += 1
+  const mine = presses
+  // The mark first, then the checks: a second press finds it taken.
+  let isMine = false
+  await update($, refreshing, was => {
+    isMine = was === null
+
+    return isMine ? mine : was
+  })
+  if (!isMine) return false
+  const giveUp = () => update($, refreshing, was => (was === mine ? null : was))
+  const [held, sessionId] = await Promise.all([read($, kept), $.session.id()])
+  if (held === null || held.sessionId !== sessionId || (await isBusy($))) {
+    await giveUp()
+
+    return false
+  }
+  const isBare = held.board === undefined
+  if (isBare) await update($, asking, () => ASKING)
+  const isTaken = await submitAs($, ASK, REFRESHED).catch(() => false)
+  if (!isTaken) {
+    await giveUp()
+    if (isBare) await update($, asking, () => UNASKED)
+  }
+
+  return isTaken
+}
+
 /** A span's style as a Text takes it, with nothing left `undefined`. */
 const styleOf = ({ color, isDim, isBold }: Span) => ({
   ...(color === undefined ? {} : { color }),
@@ -1344,6 +1391,7 @@ export const register: Register = on => {
     const { state } = (await $.session.info()) as { state?: { status?: string } }
     if (state?.status === 'idle' || state?.status === 'waiting') {
       await update($, isWorking, () => false).catch(() => undefined)
+      await update($, refreshing, () => null).catch(() => undefined)
     }
     // The engine's `busy` is not read as a main turn: background agents keep
     // it up too, and a flag set from it would hold every answer back.
@@ -1369,6 +1417,7 @@ export const register: Register = on => {
       await update($, answered, () => null)
       await update($, isWorking, () => false)
       await update($, asking, () => null)
+      await update($, refreshing, () => null)
     }
     if (ENDS.includes(e.reason)) await end($, e.sessionId)
     // This mod alone turned off: its pane is drawn by nothing from now on.
@@ -1454,6 +1503,13 @@ export const register: Register = on => {
       void queued($).catch(() => undefined)
     }
     const done = await next(e)
+    // A prompt in, not a command's, has its turn started or waits behind the
+    // running one: a turn runs until `turn.complete`, and a refresh press's
+    // prompt is in. The turn first, so the refresh is never free between.
+    if ((done as { drop?: unknown }).drop === undefined && e.command === undefined) {
+      await update($, isWorking, () => true).catch(() => undefined)
+      await update($, refreshing, () => null).catch(() => undefined)
+    }
     // The person's own `/orc:orc`, heard whether or not `skill.prompt` is.
     // Theirs as `isTheirs` says: one of no known origin, or a channel's,
     // does not open the pane here (`skill.prompt` still does if it loads).
@@ -1625,6 +1681,7 @@ export const register: Register = on => {
     const done = await next(e)
     if (e.agentId !== undefined) return done
     await update($, isWorking, () => false)
+    await update($, refreshing, () => null)
     // Why a press sent nothing was about the turn that just ended.
     await update($, answered, was => {
       if (was?.note === undefined) return was
@@ -1684,13 +1741,18 @@ export const register: Register = on => {
     const was = (await read($, answered)) ?? undefined
     const note = (await read($, asking)) ?? undefined
     const width = Math.max(NARROW, e.props.bodyColumns)
-    const [sessionId, which, out, worktrees, listed] = await Promise.all([
+    const [sessionId, which, out, worktrees, listed, isTurn, inFlight] = await Promise.all([
       $.session.id(),
       read($, panel),
       read($, agentsNow),
       read($, trees),
       read($, chats),
+      read($, isWorking),
+      read($, refreshing),
     ])
+    // The refresh works between turns only: greyed while one runs, or while
+    // a press's prompt is on its way in.
+    const isRefreshOff = isTurn || inFlight !== null
     // Only this chat's own agents and worktrees, never a chat's before a /clear.
     const agents = out?.sessionId === sessionId ? out : undefined
     const isShort = e.props.placement === 'inline'
@@ -1770,7 +1832,9 @@ export const register: Register = on => {
       // the context fill and cost, then the pane's own control, short where
       // room is.
       // The all-chats view keeps its way back however narrow the pane.
-      const band = bandOf(line, room, room >= ROOMY || isAll, !isCompact && e.props.placement !== 'widget')
+      const isWhole = !isCompact && e.props.placement !== 'widget'
+      const band = bandOf(line, room, room >= ROOMY || isAll, isWhole, isWhole && !isAll)
+      const refreshLabel = band.refresh === 'full' ? 'refresh' : '↻'
 
       return (
         <Box justifyContent="space-between" backgroundColor={BAND} paddingX={1}>
@@ -1781,6 +1845,23 @@ export const register: Register = on => {
           {(band.trail.length > 0 || band.control !== 'none') && (
             <Box gap={2}>
               {band.trail.length > 0 && <Text wrap="truncate-end">{textsOf(band.trail)}</Text>}
+              {band.refresh !== 'none' &&
+                (isRefreshOff ? (
+                  <Box key="refresh">
+                    <Text color="inactive" dimColor>
+                      r: {refreshLabel}
+                    </Text>
+                  </Box>
+                ) : (
+                  <Button
+                    key="refresh"
+                    label={refreshLabel}
+                    hotkey="r"
+                    plain
+                    dimColor
+                    onPress={async () => refreshBoard($)}
+                  />
+                ))}
               {band.all !== 'none' && (
                 <Button
                   key="all"
