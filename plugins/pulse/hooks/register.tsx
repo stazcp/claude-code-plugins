@@ -1178,7 +1178,7 @@ const settle = async ($: EngineInterface) => {
  * the person has opened or closed it, so a closed pane stays closed.
  */
 const autoOpen = async ($: EngineInterface) => {
-  if (!isAutoOpen) return
+  if (!isAutoOpen || !(await (fits ??= engineFits($)))) return
   const [sessionId, done] = await Promise.all([$.session.id(), read($, autoOpened)])
   if (done === sessionId || sessionId === ended) return
   const up = (await $.ui.panes()).find(pane => pane.id === PANE)

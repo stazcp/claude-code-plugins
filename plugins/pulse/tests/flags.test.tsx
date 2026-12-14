@@ -145,6 +145,8 @@ test('on a Claude Code older than 2.1.332 the cockpit stays off, and the flags g
   const ran = skill(on)
   const { clock, commands, panes, pulse } = host($, on, { ...REPO, engine: '2.1.331' })
   await $.session.start(START)
+  // A turn's start is where a pane no surface drew is shown: none here either.
+  await $.turn.start({ text: 'go', turnId: 't1' })
   await $.turn.complete(TURN)
   await clock.settle()
   expect(await pulseCommand($, '--open')).toBe(SKILL_RAN)
