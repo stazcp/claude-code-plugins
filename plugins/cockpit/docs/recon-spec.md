@@ -1,0 +1,129 @@
+# cockpit × recon: feature spec
+
+Status: draft. This is the agreed direction; the details are open.
+
+**Naming:** cockpit (`/cockpit`) was called pulse-live before 0.8.0; `/pulse-live` stays as an alias for one release. Data
+paths (`~/.claude/pulse/…`, the board files) do not change. Cockpit acts on one chat; recon observes all of them. The source of truth for current fields is
+`plugins/cockpit/types/index.d.ts`. Anything marked **planned** does not exist yet.
+
+## Roles
+
+| | cockpit | recon |
+|---|---|---|
+| What it is | The engine for each chat: a Claude Code mod running in every chat where it is enabled, whether or not its pane is open | The observatory: a local web UI over every chat |
+| Owns | Collecting and working out the state of one chat right now: status, title, usage, board, subagents, worktrees, branch and PR | Everything across chats or over time: history, totals, trends, alerts |
+| Actions | Yes, on its own chat only (answer Needs you, refresh the board, …) | None. Read-only by design: no login, no protection against other sites triggering actions, no channel back into chats |
+| Views | Its own pane in the terminal | The web page |
+
+Rule of thumb: **one chat, right now → cockpit. Across chats or over time → recon.**
+recon must not recompute what cockpit already writes (titles, usage, status, sorting). It reads them.
+
+## The contract: the per-chat record
+
+- Path: `~/.claude/pulse/sessions/<sessionId>.json`, one file per chat, written by cockpit.
+- The board itself lives elsewhere (`$TMPDIR/pulse/<sessionId>.json`, falling back to the cache folder); the record is what recon reads.
+- **Changes only add things.** Fields and sections are added, never renamed or removed, within `v: 1`. recon must ignore
+  anything it does not know. A breaking change means `v: 2`, and cockpit writes both versions for one release.
+- Nothing has to ship in lockstep. A new cockpit feature must never break recon, and recon catching up is optional.
+
+### Fields today
+
+Already in the record (see `types/index.d.ts`): session id, cwd, title (`name`), branch, dirty and ahead counts, PR,
+pane state, `endedAt`, and `usage` (context % and cost from `$.session.usage()`). recon currently ignores `name` and
+`usage`. It should read them first and fall back to its transcript parsing only when they are missing.
+
+### Sections (planned)
+
+cockpit will write everything its panel shows as a list of generic sections, so recon can show any of them
+without new code:
+
+```json
+"sections": [
+  { "id": "summary",  "title": "Summary",   "text": "One or two sentences on what this chat is doing." },
+  { "id": "agents",   "title": "Subagents", "rows": [ { "sym": "▶", "name": "tier-strong", "fact": "running tests" } ] },
+  { "id": "trees",    "title": "Worktrees", "rows": [ { "sym": "·", "name": "../repo-feature", "fact": "branch feature, 2 ahead" } ] },
+  { "id": "board",    "title": "Board",     "rows": [ { "sym": "✔", "name": "tests", "fact": "212 passing", "url": "…" } ] }
+]
+```
+
+- A row is `{ sym, name, fact, url? }`, the same shape and symbols as a pulse board (`✔ ▶ ✖ ◆ ·`).
+- A section is `{ id, title, text? , rows? , at? }`, where `at` is when it was last computed.
+- **recon renders unknown section ids with one generic renderer** (title, then rows). "Enabling" a feature in recon
+  means adding a custom view for its id (charts, links, history). Until then the generic view covers it.
+- cockpit collects these on its own throttle (about 5 s), whether or not its pane is open.
+
+### Events for history (planned)
+
+recon's observability needs facts with times, not just the latest state. cockpit will append them to the record (or a
+sibling `<sessionId>.events.jsonl`; open question), one per change:
+
+| Event | Fields | Feeds |
+|---|---|---|
+| `question.asked` / `question.answered` | at, question | time spent waiting on you |
+| `turn.start` / `turn.end` | at, usage snapshot | spend over time, burn rate |
+| `agent.start` / `agent.end` | at, agent id, type or tier, model, outcome (`done`, `STUCK`, `NEEDS-USER`), cost if known | orc and agent insight |
+| `pr.opened` / `pr.merged` | at, url | delivery |
+| `compact` | at, context % before | context health |
+
+## Chat switcher (cockpit only; proposed, feasibility being checked)
+
+One terminal as the main UI: pick a chat in cockpit's all-chats list and this terminal resumes it, or start a new
+chat in a repo, or end an idle one. recon never does this; it is read-only.
+
+- **Each chat in the list shows where it runs:** here, open in another terminal, or ended. It also shows whether it
+  is busy (a turn running, or subagents or background shells out) or idle.
+- **Switching to a chat that is open elsewhere warns first.** Resuming it here ends it in the other terminal, so the
+  warning names what would be lost, for example "2 subagents and 1 background shell running there — end them and
+  switch?"
+- Switching away from this chat follows the same rule: it is free when idle, and asks first when a turn, subagents
+  or shells are still running.
+- The record needs, per chat: the pid or terminal that holds it, busy or idle, and counts of running subagents and
+  shells (**planned**). recon can show the same "running where" indicator, read-only.
+
+Feasibility (engine build 2.1.341):
+- **Switch:** `$.session.load({ id })` does what `/resume` does: between turns, terminal only, and only for chats of
+  the same project. A chat in another repo can't be loaded this way.
+- **New chat:** `$.session.load({})` starts a new chat, but only in this process's folder.
+- **End another chat:** the engine has no call for it. The workaround is `claude agents --json`, which lists each live
+  chat with its pid, session id, folder and status, then `$.process.run(["kill", pid])`. Whether the sandbox allows
+  that kill is not checked.
+- **Running elsewhere:** a chat listed by `claude agents --json` is open in another process; its status says busy or
+  idle. Loading a chat that is still open elsewhere is undocumented, and two processes would write one transcript.
+  So end it first (after the warning above), and never load it while it is still live.
+
+## Follow-up: subagents of other chats, swarm-safe (cockpit; planned)
+
+In the all-chats view, show what each chat's subagents are doing, without a 100-agent swarm taking over the window.
+
+- **Data:** each chat's cockpit already writes its own `agents` section into its record (see Sections), so the
+  all-chats view reads other chats' records. No new engine API is needed.
+- **Collapsed by default:** one line per chat with counts by state, e.g. `▶ 37  ✔ 58  ✖ 2  ◆ 1`, plus the biggest
+  group by type or tier (`tier-fast ×40`).
+- **Only exceptions get their own rows:** stuck or failed, waiting on the user, and the longest-running few. Capped at
+  about 3 rows per chat, then `+N more`.
+- **Expand one chat at a time** to a grouped list (by type or tier, then state), still capped and scrollable, never
+  the whole window.
+- recon gets the same data and can show the full, uncapped swarm, since a web page has room for it.
+
+## recon features (its job)
+
+Ranked; start with the first three.
+
+1. **Where your attention goes:** how long chats wait on you, which have stalled, one "needs you" queue across chats.
+2. **Spend:** cost per day, project and model; burn rate; a budget alert.
+3. **Orc and agent insight:** subagent cost and counts per tier, how often workers get stuck or escalate, Fable spend.
+4. **Delivery:** PRs merged per day, time from first prompt to merge, autopilot passes and CI failures per PR.
+5. **Context health:** chats near the context limit, how often they compact.
+6. **Clutter:** leftover worktrees and branches across repos, each with a `/wrap` command to copy (recon does not run it).
+7. **Timeline:** what happened across chats today, which could feed `/standup` and `/jarvis`.
+
+## Fallback
+
+Chats where cockpit never ran (plugin off, older chats, or a managed laptop whose policy blocks the mod) have no
+record or a thin one. recon keeps its transcript reading for those, and only for those.
+
+## Open questions
+
+- Events in the record, or in a sibling `.events.jsonl` file? (A sibling keeps the record small.)
+- How long records and events are kept, and who prunes them.
+- Whether cockpit can see per-subagent cost, or recon must keep reading the subagent transcripts for it.

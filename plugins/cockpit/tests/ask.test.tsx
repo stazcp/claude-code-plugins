@@ -3,11 +3,11 @@ import { expect, test } from 'claude-code/testing'
 import { BUSY, END, command, paneOn } from './draw'
 import { REPO, START, TURN, host } from './host'
 
-// What `/pulse-live` sends when it opens the pane on a chat with no board.
-const ASK = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'pulse-live', asUser: true } }
-const SHOWN = 'Pulse board shown. /pulse-live minimizes it.'
-const ASKED = 'Pulse board shown, and a board asked for. /pulse-live minimizes it.'
-const STILL = 'Pulse board shown; a board is already asked for. /pulse-live minimizes it.'
+// What `/cockpit` sends when it opens the pane on a chat with no board.
+const ASK = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'cockpit', asUser: true } }
+const SHOWN = 'Cockpit shown. /cockpit minimizes it.'
+const ASKED = 'Cockpit shown, and a board asked for. /cockpit minimizes it.'
+const STILL = 'Cockpit shown; a board is already asked for. /cockpit minimizes it.'
 const ASKING = 'Asking for a board…'
 const RUNNING = 'No board yet, and a turn is running: ask for /pulse once it ends.'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
@@ -19,9 +19,9 @@ const MISSED =
 const said = async ($: Parameters<typeof paneOn>[0], props: Parameters<typeof paneOn>[1] = {}) =>
   (await paneOn($, props)).lines.at(-1)
 
-/** `/pulse-live` until the pane is hidden, from whichever way it stands. */
+/** `/cockpit` until the pane is hidden, from whichever way it stands. */
 const hide = async ($: Parameters<typeof paneOn>[0]) => {
-  for (const _ of [1, 2, 3]) if ((await command($)) === 'Pulse board hidden.') return
+  for (const _ of [1, 2, 3]) if ((await command($)) === 'Cockpit hidden.') return
   throw new Error('the pane would not hide')
 }
 
@@ -39,7 +39,7 @@ test('opening the pane on a chat with no board asks for one, once, as the person
 
   // Minimizing is not opening, and hidden and opened again before any turn
   // has ended, the ask already out is the only one.
-  expect(await command($)).toBe('Pulse board minimized. /pulse-live hides it.')
+  expect(await command($)).toBe('Cockpit minimized. /cockpit hides it.')
   expect(await said($)).toBe(ASKING)
   await hide($)
   expect(await command($)).toBe(STILL)
@@ -237,7 +237,7 @@ test('a chat with no record, or a pane nothing draws, asks for nothing', async (
   await $.turn.complete(TURN)
   await hide($)
   world.unplaced = 'no-surface'
-  expect(await command($)).toBe('Pulse board opened, but nothing draws it here yet: no-surface')
+  expect(await command($)).toBe('Cockpit opened, but nothing draws it here yet: no-surface')
   await clock.settle()
   expect(prompts).toEqual([])
 })
@@ -345,11 +345,11 @@ test('after a /clear the new chat\'s record says how the pane actually stands', 
 
 // The pane as a surface mounts it, for its own control.
 const PANE_OF = {
-  plugin: 'pulse-live',
+  plugin: 'cockpit',
   component: 'Pane',
-  requestId: 'pulse-live',
+  requestId: 'cockpit',
   props: {
-    title: 'Pulse',
+    title: 'Cockpit',
     isFocused: false,
     bodyColumns: 60,
     placement: 'dock',

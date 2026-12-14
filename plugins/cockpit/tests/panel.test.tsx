@@ -229,7 +229,7 @@ test('minimized, the pane counts the agents out and lists none', async ($, on) =
   expect(all).toBeUndefined()
 })
 
-/** A record of another chat, as its own pulse-live wrote it. */
+/** A record of another chat, as its own cockpit wrote it. */
 const recordOf = (sessionId: string, at: string, more: Record<string, unknown> = {}) =>
   JSON.stringify({
     v: 1,

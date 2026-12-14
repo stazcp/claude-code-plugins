@@ -47,7 +47,7 @@ const SHORT = 3
 // The longest an answer may be, in cells: one that would not show whole on
 // its button is not offered.
 const ANSWER = 40
-const HINT = '/pulse-live to answer'
+const HINT = '/cockpit to answer'
 const WITHHELD = 'too long for a button, or not safe to send as a prompt.'
 const REF = 10
 // The share of a table's width its name column keeps where the column after
@@ -620,7 +620,7 @@ export type Pane = {
   isShort: boolean
   /** What became of the board's question, when a press or a command has tried to answer it. */
   answered?: Answered
-  /** What became of the ask for a board `/pulse-live` made, while there is none. */
+  /** What became of the ask for a board `/cockpit` made, while there is none. */
   asking?: string
   /** This chat's agents out, as last looked at. */
   agents?: readonly Agent[]

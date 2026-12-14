@@ -147,6 +147,8 @@ export type World = {
   isDeaf?: boolean
   /** How many more prompts the engine refuses outright before it takes one. */
   refusals?: number
+  /** True while another command holds `/pulse-live`, so a registration naming it is refused. */
+  isOldHeld?: boolean
   /** What the engine says the session is doing, where it says. */
   doing?: 'busy' | 'waiting' | 'idle'
   /** The agent the session runs as (`--agent`); absent for none. */
@@ -189,7 +191,16 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     return { text: e.text }
   })
   on('skill.prompt', (_, e) => ({ text: e.text }))
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  // Every command the mod registered, as it asked for it.
+  const commands: { name: string; aliases?: readonly string[] }[] = []
+  on('command.register', (_, e) => {
+    commands.push({ name: e.name, ...(e.aliases === undefined ? {} : { aliases: e.aliases }) })
+    if (world.isOldHeld === true && e.aliases?.includes('pulse-live') === true) {
+      throw new Error('pulse-live is held by another command')
+    }
+
+    return { value: { command: e.name } }
+  })
   on('ui.open', (_, e) => {
     // A pane newly opened comes to the front; one already open stays put.
     if (!panes.has(e.id)) world.isBehind = false
@@ -434,6 +445,7 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     writes,
     panes,
     prompts,
+    commands,
     /** Every agent whose messages were read, in order. */
     looked: () => [...looked],
   }

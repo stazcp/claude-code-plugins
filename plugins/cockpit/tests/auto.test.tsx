@@ -9,7 +9,7 @@ const ORC = 'orc:orchestrator'
 const START_TURN = { text: 'go', turnId: 't2' } as const
 
 const hide = async ($: Parameters<typeof command>[0]) => {
-  for (const _ of [1, 2, 3]) if ((await command($)) === 'Pulse board hidden.') return
+  for (const _ of [1, 2, 3]) if ((await command($)) === 'Cockpit hidden.') return
   throw new Error('the pane would not hide')
 }
 
@@ -18,15 +18,15 @@ test('a session run as orc opens the pane at its start, asking for nothing', asy
 
   await $.session.start(START)
   await clock.settle()
-  expect([...panes]).toEqual(['pulse-live'])
-  // The same state `/pulse-live` gives, so pulse prints its one line.
+  expect([...panes]).toEqual(['cockpit'])
+  // The same state `/cockpit` gives, so pulse prints its one line.
   expect(pulse().pane).toBe('full')
   expect(await rowOn($)).toBe('')
   // Opened on its own, it sends nothing the person did not send.
   expect(prompts).toEqual([])
 
   // The person's controls work as ever.
-  expect(await command($)).toBe('Pulse board minimized. /pulse-live hides it.')
+  expect(await command($)).toBe('Cockpit minimized. /cockpit hides it.')
   expect(pulse().pane).toBe('compact')
 })
 
@@ -73,7 +73,7 @@ test('a new chat in an orc session gets its pane again', async ($, on) => {
   world.sessionId = 's-0002'
   await $.session.start(START)
   await clock.settle()
-  expect([...panes]).toEqual(['pulse-live'])
+  expect([...panes]).toEqual(['cockpit'])
   expect(pulse('s-0002').pane).toBe('full')
 })
 
@@ -91,7 +91,7 @@ test('loading the orc skill opens the pane, in that chat only', async ($, on) =>
   const loaded = await $.skill.prompt({ skill: 'orc:orc', text: 'Route each step.', pluginName: 'orc' })
   expect(loaded.text).toBe('Route each step.')
   await clock.settle()
-  expect([...panes]).toEqual(['pulse-live'])
+  expect([...panes]).toEqual(['cockpit'])
   expect(pulse().pane).toBe('full')
 
   // Loaded again after the person hid it: it stays hidden.
@@ -110,7 +110,7 @@ test('loading the orc skill opens the pane, in that chat only', async ($, on) =>
 })
 
 for (const agent of [undefined, 'tester:helper', 'orchestrator']) {
-  test(`a session run as ${agent ?? 'no agent'} is as it was: no pane until /pulse-live`, async ($, on) => {
+  test(`a session run as ${agent ?? 'no agent'} is as it was: no pane until /cockpit`, async ($, on) => {
     const { clock, panes, pulse } = host($, on, { ...REPO, ...(agent === undefined ? {} : { agent }) })
     await $.session.start(START)
     await $.turn.start(START_TURN)
@@ -126,7 +126,7 @@ test('a pane nothing draws at the start is shown once a surface draws it', async
   await $.session.start(START)
   await clock.settle()
   // Open in the engine, but on no screen: the record says so, and the row stays.
-  expect([...panes]).toEqual(['pulse-live'])
+  expect([...panes]).toEqual(['cockpit'])
   expect(pulse().pane).toBe('closed')
   expect(await rowOn($)).toMatch(/^◆ lumen/)
 
@@ -156,7 +156,7 @@ test("orc's skill loaded by the Skill tool opens the pane, with skill.prompt nev
   const loaded = await $.tool.call({ tool: 'Skill', skill: 'orc:orc' } as never)
   expect(loaded).toEqual({ result: {} })
   await clock.settle()
-  expect([...panes]).toEqual(['pulse-live'])
+  expect([...panes]).toEqual(['cockpit'])
   expect(pulse().pane).toBe('full')
 
   // Loaded again after the person hid it: it stays hidden.
@@ -175,7 +175,7 @@ test("the person's own /orc:orc opens the pane, with skill.prompt never heard", 
 
   await $.prompt.submit({ text: '/orc:orc', command: { name: 'orc:orc', args: '' }, origin: TYPED, wait: false } as never)
   await clock.settle()
-  expect([...panes]).toEqual(['pulse-live'])
+  expect([...panes]).toEqual(['cockpit'])
   expect(pulse().pane).toBe('full')
 })
 
@@ -186,7 +186,7 @@ test('a /orc:orc the person did not send opens nothing', async ($, on) => {
     [{ kind: 'plugin', name: 'other' }, undefined],
     [{ kind: 'peer' }, undefined],
     [undefined, true],
-    // Not known to be theirs (pulse-live 0.6.4): no origin, an unclassified
+    // Not known to be theirs (0.6.4): no origin, an unclassified
     // one, a channel's relay.
     [undefined, undefined],
     [{ kind: 'unclassified' }, undefined],

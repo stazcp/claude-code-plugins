@@ -20,7 +20,7 @@ except where the table says so.
 | [standup](#standup) | A Yesterday / Today / Blockers report from your real GitHub activity |
 | [coach](#coach) | A career coach with memory, kept in your brain vault (needs brain) |
 | [pulse](#pulse) | A markdown status board in the terminal for multi-step work |
-| [pulse-live](#pulse-live) | Optional mod for pulse: a row above the prompt that is current at every turn end, the whole board in a pane with the agents out, the worktrees in use and every live chat, and one record per chat on disk |
+| [cockpit](#cockpit) | Optional mod for pulse (was pulse-live): a row above the prompt that is current at every turn end, the whole board in a pane with the agents out, the worktrees in use and every live chat, and one record per chat on disk |
 | [bro](#bro) | Say the last reply again, plainly, when it ran long or got technical |
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
@@ -64,7 +64,7 @@ scripts/install.sh --with-mods  # every plugin, plus the optional mods
 Mods are optional. A mod is a plugin that runs code inside Claude Code, to
 change its interface or to watch a session. There are two here:
 [orc-ledger](#orc-ledger), a status row for orc, which needs Claude Code
-2.1.329 or later, and [pulse-live](#pulse-live), a status row for pulse,
+2.1.329 or later, and [cockpit](#cockpit), a status row and pane for pulse,
 which needs 2.1.332 or later. They are early access, so the plain
 install leaves them out. `--with-mods` adds them to an existing
 install and leaves out, with a note, any mod your Claude Code is too old for.
@@ -307,11 +307,11 @@ it one. Only the main conversation
 writes it, never a subagent. That write is one Bash command:
 a session that asks before running Bash asks for it too, and when it is
 refused pulse prints the board and skips the file. While
-[pulse-live](#pulse-live)'s pane is on screen, the board is in it, so the
+[cockpit](#cockpit)'s pane is on screen, the board is in it, so the
 chat gets one line in its place (title, symbols counted, the question)
 unless you ask to see the board there.
 
-## pulse-live
+## cockpit
 
 An optional mod for [pulse](#pulse): where the chat stands, in one row above
 the prompt, with no `/pulse` typed.
@@ -322,8 +322,8 @@ the prompt, with no `/pulse` typed.
 
 | | |
 |---|---|
-| `/pulse-live` | Show the board in a pane, asking for one when the chat has none; again to minimize it, again to hide it |
-| `/pulse-live answer <n>` | Send one of the answers the board's question offers, by its number or its words |
+| `/cockpit` | Show the board in a pane, asking for one when the chat has none; again to minimize it, again to hide it |
+| `/cockpit answer <n>` | Send one of the answers the board's question offers, by its number or its words |
 
 When a session starts and at every turn end, code reads the board pulse last
 wrote, plus what it can read for free (branch, changed files, the PR and its
@@ -350,12 +350,26 @@ read. It watches, and acts only on your own press or command; with
 orc-ledger installed too, each keeps its own row.
 
 ```
-/plugin install pulse-live@staz
+/plugin install cockpit@staz
 ```
 
 It works without pulse, with no board to show, and needs Claude Code 2.1.332
-or later. See [its README](plugins/pulse-live/README.md) for the row, the
+or later. See [its README](plugins/cockpit/README.md) for the row, the
 pane, the record's shape and how to read it.
+
+Cockpit was called pulse-live before 0.8.0. The marketplace says so (its
+`renames`), so an installed pulse-live loads as cockpit once the marketplace
+updates (`claude plugin marketplace update staz`). If `claude plugin list`
+still shows pulse-live after that, switch by hand, so only one of them writes
+each chat's record:
+
+```sh
+claude plugin install cockpit@staz
+claude plugin uninstall pulse-live@staz
+```
+
+`/pulse-live` still opens the pane, for one release. The record, the board
+files and their fields are where and as they were.
 
 ## bro
 

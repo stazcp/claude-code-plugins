@@ -175,13 +175,26 @@ test('the row stays one row: long text is cut to the band, and kept on one line'
   expect(await rowOn($, { bodyColumns: 0 })).toBe('◆ lumen  検索を作り…')
 })
 
-test('/pulse-live shows the whole board in a pane, minimizes it, then hides it', async ($, on) => {
+test('/pulse-live, its old name, still runs /cockpit for one release', async ($, on) => {
+  const { commands } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
+  await $.session.start(START)
+  expect(commands).toEqual([{ name: 'cockpit', aliases: ['pulse-live'] }])
+})
+
+test('with the old name held (pulse-live still installed), /cockpit is registered alone', async ($, on) => {
+  const { commands } = host($, on, { ...REPO, board: JSON.stringify(BUSY), isOldHeld: true })
+  await $.session.start(START)
+  expect(commands).toEqual([{ name: 'cockpit', aliases: ['pulse-live'] }, { name: 'cockpit' }])
+  expect(await command($)).toBe('Cockpit shown. /cockpit minimizes it.')
+})
+
+test('/cockpit shows the whole board in a pane, minimizes it, then hides it', async ($, on) => {
   const { clock, panes, world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.session.start(START)
   await clock.settle()
 
-  expect(await command($)).toBe('Pulse board shown. /pulse-live minimizes it.')
-  expect([...panes]).toEqual(['pulse-live'])
+  expect(await command($)).toBe('Cockpit shown. /cockpit minimizes it.')
+  expect([...panes]).toEqual(['cockpit'])
   for (const surface of SURFACES) {
     const { lines, links, control, band, callout } = await paneOn($, {}, surface)
     // The head on a band, each table under a labelled rule, and the question
@@ -218,8 +231,8 @@ test('/pulse-live shows the whole board in a pane, minimizes it, then hides it',
 
   // The same command minimizes it: the head with the symbols counted, the
   // row to look at first, and the question with its answers.
-  expect(await command($)).toBe('Pulse board minimized. /pulse-live hides it.')
-  expect([...panes]).toEqual(['pulse-live'])
+  expect(await command($)).toBe('Cockpit minimized. /cockpit hides it.')
+  expect([...panes]).toEqual(['cockpit'])
   for (const surface of SURFACES) {
     const { lines, control, band, callout } = await paneOn($, {}, surface)
     // Its head keeps the band, and its question is not framed: a few lines.
@@ -236,7 +249,7 @@ test('/pulse-live shows the whole board in a pane, minimizes it, then hides it',
   expect(await rowOn($)).toBe('')
 
   // And then hides it, and the row is back.
-  expect(await command($)).toBe('Pulse board hidden.')
+  expect(await command($)).toBe('Cockpit hidden.')
   expect([...panes]).toEqual([])
   expect(await rowOn($)).toMatch(/^◆ lumen {2}Search rework/)
 
@@ -245,27 +258,27 @@ test('/pulse-live shows the whole board in a pane, minimizes it, then hides it',
   await command($)
   await command($)
   panes.clear()
-  expect(await command($)).toBe('Pulse board shown. /pulse-live minimizes it.')
+  expect(await command($)).toBe('Cockpit shown. /cockpit minimizes it.')
   expect((await paneOn($, { bodyColumns: 100 })).control).toBe('minimize')
 
   // Behind another plugin's pane, a tab nobody sees, it is brought back.
   world.isBehind = true
-  expect(await command($)).toBe('Pulse board shown. /pulse-live minimizes it.')
-  expect([...panes]).toEqual(['pulse-live'])
+  expect(await command($)).toBe('Cockpit shown. /cockpit minimizes it.')
+  expect([...panes]).toEqual(['cockpit'])
   await command($)
-  expect(await command($)).toBe('Pulse board hidden.')
+  expect(await command($)).toBe('Cockpit hidden.')
 
   // Where nothing draws a pane (a run with no screen), the answer says so,
   // each time, and the row is left as it was.
   world.unplaced = 'no-surface'
   for (const _ of [1, 2]) {
-    expect(await command($)).toBe('Pulse board opened, but nothing draws it here yet: no-surface')
-    expect([...panes]).toEqual(['pulse-live'])
+    expect(await command($)).toBe('Cockpit opened, but nothing draws it here yet: no-surface')
+    expect([...panes]).toEqual(['cockpit'])
   }
   expect(await rowOn($)).toMatch(/^◆ lumen/)
 
   // Anything else after the command is not guessed at.
-  expect(await command($, 'bigger')).toBe('Usage: /pulse-live, or /pulse-live answer <number or answer>')
+  expect(await command($, 'bigger')).toBe('Usage: /cockpit, or /cockpit answer <number or answer>')
 })
 
 test("the pane's own control minimizes and expands it", async ($, on) => {
@@ -287,7 +300,7 @@ test("the pane's own control minimizes and expands it", async ($, on) => {
   const again = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await again.press({ key: 'size' })
   await again.unmount()
-  expect(await command($)).toBe('Pulse board hidden.')
+  expect(await command($)).toBe('Cockpit hidden.')
 })
 
 test('above the prompt the whole board keeps to a dozen lines', async ($, on) => {

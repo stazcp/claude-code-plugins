@@ -1,4 +1,4 @@
-# pulse-live
+# cockpit
 
 Shows where a chat stands without asking the model: a row above the prompt
 that is always current, the board in a pane when you ask for it (or on its
@@ -20,7 +20,7 @@ One row above the prompt, drawn from the record as last written.
 With a board ([pulse](../pulse) has printed one in this chat):
 
 ```
-◆ lumen  Search rework  ✔2 ▶1 ✖1 ·1  12m old  needs you: Fix locale here or later?  /pulse-live to answer
+◆ lumen  Search rework  ✔2 ▶1 ✖1 ·1  12m old  needs you: Fix locale here or later?  /cockpit to answer
 ```
 
 - the product, and the chat's name if you have set one with `/rename`, else
@@ -33,7 +33,7 @@ With a board ([pulse](../pulse) has printed one in this chat):
   `updatedAt` less `board.writtenAt`;
 - the board's question while it is still open (below), which is what is
   cut first when the row runs out of room;
-- `/pulse-live to answer`, when the question has answers to pick from and
+- `/cockpit to answer`, when the question has answers to pick from and
   the row has the room left;
 - `ctx 42%  ~$1.87` last: the session's context window fill and what it has
   cost so far, as Claude Code itself counts them (the status line's figures,
@@ -63,7 +63,7 @@ and the turn. The row is always one row, cut to the width it has.
 
 While the pane is up the row is not drawn: the pane has all of it, and
 nothing is on screen twice. That holds for a pane behind another pane's tab
-too, which `/pulse-live` brings back to the front. It is this plugin's own row. Another mod's row,
+too, which `/cockpit` brings back to the front. It is this plugin's own row. Another mod's row,
 such as [orc-ledger](../orc-ledger)'s, is drawn with it: neither takes the
 other's place. A chat begun with `/clear`, or picked up with `/resume` inside
 a running session, has no row until its first turn starts, and a hosted
@@ -71,8 +71,8 @@ session has none at all.
 
 ## The pane
 
-`/pulse-live` shows the board in a pane. Again minimizes it, and a third time
-hides it. Beside the transcript, where there is room, it is the whole board,
+`/cockpit` shows the board in a pane. Again minimizes it, and a third time
+hides it. `/pulse-live`, its name before 0.8.0, does the same for one release. Beside the transcript, where there is room, it is the whole board,
 with what the chat has going on around it:
 
 ```
@@ -222,7 +222,7 @@ minimized, hidden) is kept for the session.
 `r` (the band's `r: refresh`, `r: ↻` where room is short; a key the pane
 hears while it has the focus, or a click) asks the model for the board again.
 It sends `Show the pulse board.` as your own prompt, the same words
-`/pulse-live` sends to ask for a first board, so the pulse skill prints a
+`/cockpit` sends to ask for a first board, so the pulse skill prints a
 fresh one. It is there with no board yet too, where the pane then says a
 board is asked for and, at the turn's end, whether one came.
 
@@ -233,7 +233,7 @@ later. One press sends one prompt, however
 fast the presses come: the first holds a mark that the rest find taken, and
 the mark is let go when its prompt is in or its turn ends, or at once if the
 session refused the prompt. An answer and a refresh pressed together send
-one of the two, never both, and a refresh does nothing while `/pulse-live`'s
+one of the two, never both, and a refresh does nothing while `/cockpit`'s
 own ask for a board is out. It is not drawn minimized, in the all-chats view
 or as a widget.
 
@@ -243,15 +243,15 @@ still open.
 
 ### Opened on its own in an orc session
 
-In an orc session the pane opens without `/pulse-live`, in the same state
-`/pulse-live` leaves it (`pane: full` in the record), so pulse prints its one
+In an orc session the pane opens without `/cockpit`, in the same state
+`/cockpit` leaves it (`pane: full` in the record), so pulse prints its one
 line in the chat from the first board on. An orc session is one Claude Code
 runs as orc's agent (`claude --agent orc:orchestrator`, which the engine
 reports as the session's agent), or one where orc's skill was loaded
 (`/orc`). The skill is heard loading three ways: the skill's own prompt, the
 main conversation's call of the Skill tool for `orc:orc`, and your own
 `/orc:orc` (heard only when the engine says it is yours, as for closing a
-question below: from pulse-live 0.6.4 an `/orc:orc` prompt of no known origin,
+question below: from 0.6.4 an `/orc:orc` prompt of no known origin,
 or relayed by a channel, does not open it on its own, though the skill's own
 prompt still does if it loads), so the pane still opens where managed settings put a hook of
 their own ahead of this mod's that keeps the first from it. It opens as the
@@ -260,7 +260,7 @@ is shown at the first turn start one does.
 
 It opens once per chat. Minimize or hide it as ever: a pane you hid, or
 closed by its mark, stays closed for the rest of that chat, through reloads
-of this mod; one you opened or closed with `/pulse-live` before it opened is
+of this mod; one you opened or closed with `/cockpit` before it opened is
 left to you too. A new chat (`/clear`) in a session run as orc's agent opens
 it again; one in a session that only loaded the skill does not, until the
 skill is loaded there. Opened on its own it asks for no board: nothing is
@@ -278,7 +278,7 @@ as sent by this plugin either way:
   layout does). A click works with the keyboard still at the prompt.
 - **Or press its digit**, once the pane has the keyboard: ctrl+x tab gives it
   that, Esc gives it back. `m` there minimizes and expands the pane.
-- **Or type `/pulse-live answer 2`**, or `/pulse-live answer later`, which
+- **Or type `/cockpit answer 2`**, or `/cockpit answer later`, which
   needs no pane at all.
 
 What can be sent is held tight, since the model wrote the list and the
@@ -316,14 +316,14 @@ row, the pane and the record, only while all of these hold:
   Each such call replaces the last one's vouch, so a board anyone else
   wrote over it, even while that call ran and even an older board of this
   chat's copied back, shows but asks nothing, and subagents busy with other calls alongside take nothing away
-  (from pulse-live 0.6.3; before, any such call kept the question off). Pulse 0.6.0
+  (from 0.6.3; before, any such call kept the question off). Pulse 0.6.0
   says in its call where it wrote the board, and only the main
   conversation's word for that is taken. Calls of the Skill tool are watched
   too, but only to hear orc's skill load. Calls of every other tool go
   unwatched, so the mod leaves their background and live output as they
   are; a board one of those leaves shows, asking nothing;
 - it was written after your last prompt. Any prompt of yours closes it:
-  typed in the chat, pressed on a button, or sent with `/pulse-live answer`.
+  typed in the chat, pressed on a button, or sent with `/cockpit answer`.
   Only a prompt the engine says is yours counts: your Enter at the prompt,
   your Remote Control client, the SDK host's own turn (the desktop app's),
   your ping from Slack, or another plugin's message sent as yours. Anything
@@ -331,7 +331,7 @@ row, the pane and the record, only while all of these hold:
   a notice the session gets (an agent done, a timer, another session's
   message, the desktop app's "finished a turn"), a message an MCP channel
   relays, a follow-up to your own action, a prompt with no origin the engine
-  can place, and `/pulse-live` itself (from pulse-live 0.6.4; before, a
+  can place, and `/cockpit` itself (from 0.6.4; before, a
   prompt the engine could not place counted as yours, so such a notice
   closed the question).
 
@@ -343,7 +343,7 @@ conversation asks again.
 ### Asking for a board
 
 Opened on a chat that has a record and no board of its own, the pane asks
-for one: `/pulse-live` sends `Show the pulse board.` as your next prompt,
+for one: `/cockpit` sends `Show the pulse board.` as your next prompt,
 which brings the pulse skill, and the pane says `Asking for a board…` until
 the board comes. It asks only from your own command, never on a timer or as
 it draws, and at most one ask is out at a time: opening the pane again before
@@ -531,7 +531,7 @@ before.
 ```
 /plugin marketplace add stazcp/skillz
 /plugin install pulse@staz
-/plugin install pulse-live@staz
+/plugin install cockpit@staz
 ```
 
 Needs Claude Code 2.1.332 or later, running on your own machine (a hosted
@@ -548,16 +548,35 @@ can change between releases.
 
 To see it work, start Claude Code in a repository: the row is there from the
 start. Ask for `/pulse` and it carries the board from the next turn end on.
-Then `/pulse-live` for the pane, and for the record:
+Then `/cockpit` for the pane, and for the record:
 
 ```sh
 cat ~/.claude/pulse/sessions/*.json
 ```
 
+## Coming from pulse-live
+
+Before 0.8.0 this plugin was pulse-live. The marketplace lists the rename
+(`"renames": { "pulse-live": "cockpit" }`), so an installed pulse-live loads
+as cockpit once the marketplace updates (`claude plugin marketplace update
+staz`), with a one-time notice. If `claude plugin list` still shows
+pulse-live after that, install cockpit and take pulse-live off by hand, so
+only one of them writes each chat's record:
+
+```sh
+claude plugin install cockpit@staz
+claude plugin uninstall pulse-live@staz
+```
+
+Nothing else moves: the record is still `~/.claude/pulse/sessions/<session
+id>.json` with the same fields, and the boards are read from the same files.
+`/pulse-live` still runs `/cockpit` for one release. While pulse-live is
+still installed it holds that name, and `/cockpit` comes without it.
+
 ## Develop
 
 ```
-claude plugin validate plugins/pulse-live
-claude plugin test plugins/pulse-live
-claude --plugin-dir plugins/pulse --plugin-dir plugins/pulse-live
+claude plugin validate plugins/cockpit
+claude plugin test plugins/cockpit
+claude --plugin-dir plugins/pulse --plugin-dir plugins/cockpit
 ```

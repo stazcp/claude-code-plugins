@@ -6,7 +6,7 @@ import { BOARD, SESSION } from './host'
 // mounts them, and how each reads once drawn.
 
 export const BAND = {
-  plugin: 'pulse-live',
+  plugin: 'cockpit',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
@@ -19,11 +19,11 @@ export const BAND = {
   },
 } as const
 export const PANE = {
-  plugin: 'pulse-live',
+  plugin: 'cockpit',
   component: 'Pane',
-  requestId: 'pulse-live',
+  requestId: 'cockpit',
   props: {
-    title: 'Pulse',
+    title: 'Cockpit',
     isFocused: false,
     bodyColumns: 60,
     placement: 'dock',
@@ -131,7 +131,7 @@ export const paneOn = async (
   }
 }
 
-/** `/pulse-live`, with whatever follows it. */
+/** `/cockpit`, with whatever follows it. */
 export const command = ($: Engine, args = '') =>
-  $.command.run({ command: 'pulse-live', args, ...RUN }).then(ran => ran.text)
+  $.command.run({ command: 'cockpit', args, ...RUN }).then(ran => ran.text)
 

@@ -40,12 +40,15 @@ const NO_PR = /no pull requests found/i
 const UNCOUNTED = new Set(['SKIPPED', 'NEUTRAL'])
 // An agent in one of these is still out; `idle` and the ended ones are not.
 const OUT = new Set(['pending', 'running', 'waiting'])
-// `/pulse-live` and the pane it shows, minimizes and hides, which holds the board.
-const COMMAND = 'pulse-live'
-const PANE = 'pulse-live'
-const TITLE = 'Pulse'
-const USAGE = 'Usage: /pulse-live, or /pulse-live answer <number or answer>'
-// `/pulse-live answer <which>`: the answer by its number or its own words.
+// `/cockpit` and the pane it shows, minimizes and hides, which holds the board.
+const COMMAND = 'cockpit'
+// What this mod was called before 0.8.0, kept as another name for `/cockpit`
+// for one release so a habit, or a note that says `/cockpit`, still works.
+const ALIAS = 'pulse-live'
+const PANE = 'cockpit'
+const TITLE = 'Cockpit'
+const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
+// `/cockpit answer <which>`: the answer by its number or its own words.
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
@@ -62,7 +65,7 @@ const DIGITS = 9
 const ENDS: readonly string[] = ['prompt_input_exit', 'clear', 'resume', 'logout', 'other']
 const NO_RECORD =
   'No pulse record for this chat. One is written at each turn end, though never in a hosted session.'
-// What `/pulse-live` sends, as the person's prompt, when it opens the pane on
+// What `/cockpit` sends, as the person's prompt, when it opens the pane on
 // a chat with no board of its own: the words that bring the pulse skill.
 const ASK = 'Show the pulse board.'
 // What the pane says of that ask, in place of saying there is no board.
@@ -129,33 +132,33 @@ const WEEK_MS = 7 * 86_400_000
 // The most of a chat's record the all-chats view reads; a bigger file is no record.
 const RECORD_BYTES = 1_000_000
 
-const prCache = atom({ plugin: 'pulse-live', key: 'prCache' } as const, {} as PrCache, {
+const prCache = atom({ plugin: 'cockpit', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
 })
 // This chat's record as last written: what the row and the pane draw. None
 // until the first write, and none where nothing is written (a hosted session).
-const kept = atom({ plugin: 'pulse-live', key: 'record' } as const, null as PulseRecord | null, {
+const kept = atom({ plugin: 'cockpit', key: 'record' } as const, null as PulseRecord | null, {
   shape: 'record-1',
 })
 // How the pane stands: whole, minimized, or not up. The row is drawn only
 // while it is not up, so nothing is on screen twice.
-const view = atom({ plugin: 'pulse-live', key: 'view' } as const, 'closed' as View)
+const view = atom({ plugin: 'cockpit', key: 'view' } as const, 'closed' as View)
 // True while a turn of the main conversation runs: no answer is sent then.
-const isWorking = atom({ plugin: 'pulse-live', key: 'isWorking' } as const, false)
+const isWorking = atom({ plugin: 'cockpit', key: 'isWorking' } as const, false)
 // What became of the board's question: the answer sent for it, or why a
 // press sent none. It names the question, so another question starts clean.
-const answered = atom({ plugin: 'pulse-live', key: 'answered' } as const, null as Answered | null, {
+const answered = atom({ plugin: 'cockpit', key: 'answered' } as const, null as Answered | null, {
   shape: 'answered-1',
 })
-// What became of the ask for a board `/pulse-live` made, while the chat has
+// What became of the ask for a board `/cockpit` made, while the chat has
 // none: a line for the pane. None once a board is in the record.
-const asking = atom({ plugin: 'pulse-live', key: 'asking' } as const, null as string | null)
+const asking = atom({ plugin: 'cockpit', key: 'asking' } as const, null as string | null)
 // The chat whose pane is the person's from now on: opened once on its own in
 // an orc session, or already opened or closed by the person. Never opened on
 // its own again for that chat, so a pane they closed stays closed.
-const autoOpened = atom({ plugin: 'pulse-live', key: 'autoOpened' } as const, null as string | null)
+const autoOpened = atom({ plugin: 'cockpit', key: 'autoOpened' } as const, null as string | null)
 // The chat in which orc's skill was loaded.
-const orcSkill = atom({ plugin: 'pulse-live', key: 'orcSkill' } as const, null as string | null)
+const orcSkill = atom({ plugin: 'cockpit', key: 'orcSkill' } as const, null as string | null)
 // What keeps a stale question off screen. A board's question is shown only
 // while all three agree: the chat's main conversation wrote that very board
 // (`vouched`), in its own pulse Bash call, after the person's last prompt
@@ -163,34 +166,34 @@ const orcSkill = atom({ plugin: 'pulse-live', key: 'orcSkill' } as const, null a
 // Anything else, including a board this process never saw written, shows
 // with no question.
 const prompted = atom(
-  { plugin: 'pulse-live', key: 'prompted' } as const,
+  { plugin: 'cockpit', key: 'prompted' } as const,
   null as { sessionId: string; at: number } | null,
   { shape: 'prompted-1' },
 )
 const vouched = atom(
-  { plugin: 'pulse-live', key: 'vouched' } as const,
+  { plugin: 'cockpit', key: 'vouched' } as const,
   null as { sessionId: string; text: string; at: number } | null,
   { shape: 'vouched-1' },
 )
 const foreign = atom(
-  { plugin: 'pulse-live', key: 'foreign' } as const,
+  { plugin: 'cockpit', key: 'foreign' } as const,
   null as { sessionId: string; texts: string[] } | null,
   { shape: 'foreign-1' },
 )
 // What the open pane lists beside the board: this chat's agents out, the
 // worktrees it and they work in, and, in the all-chats view, every chat.
-const agentsNow = atom({ plugin: 'pulse-live', key: 'agents' } as const, null as Agents | null, {
+const agentsNow = atom({ plugin: 'cockpit', key: 'agents' } as const, null as Agents | null, {
   shape: 'agents-1',
 })
-const trees = atom({ plugin: 'pulse-live', key: 'worktrees' } as const, null as Worktrees | null, {
+const trees = atom({ plugin: 'cockpit', key: 'worktrees' } as const, null as Worktrees | null, {
   shape: 'worktrees-1',
 })
-const chats = atom({ plugin: 'pulse-live', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
-const panel = atom({ plugin: 'pulse-live', key: 'panel' } as const, 'board' as Panel)
+const chats = atom({ plugin: 'cockpit', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
+const panel = atom({ plugin: 'cockpit', key: 'panel' } as const, 'board' as Panel)
 // The refresh press whose prompt is on its way in, by its number; none
 // between. Taken before anything else, so of two presses one sends; given
 // up when the prompt is in or the turn ends, or the send failed.
-const refreshing = atom({ plugin: 'pulse-live', key: 'refreshing' } as const, null as number | null)
+const refreshing = atom({ plugin: 'cockpit', key: 'refreshing' } as const, null as number | null)
 // The number the next refresh press takes.
 let presses = 0
 // This mod's prompts on their way in now (`submitAs`).
@@ -1118,7 +1121,7 @@ const settle = async ($: EngineInterface) => {
 }
 
 /**
- * In an orc session, opens the pane once per chat, as `/pulse-live` does but
+ * In an orc session, opens the pane once per chat, as `/cockpit` does but
  * asking for no board: nothing is sent that the person did not send. A pane
  * no surface draws yet stays open in the engine, and is taken as shown at the
  * first turn a surface draws it. Never again once it has been shown, or once
@@ -1287,7 +1290,7 @@ const send = async (
 }
 
 /**
- * Asks the model for a board, as the person's own prompt, when `/pulse-live`
+ * Asks the model for a board, as the person's own prompt, when `/cockpit`
  * opens the pane on a chat that has a record and no board of its own. Says
  * what it did: `asked`, `asking` (one is already out, and no turn has ended
  * since), or `no`. Called only from the command, so the ask is the person's;
@@ -1324,7 +1327,7 @@ const ask = async ($: EngineInterface): Promise<'asked' | 'asking' | 'no'> => {
     const sent = await submitAs(
       $,
       ASK,
-      `Typed /${COMMAND}, which opens the pulse board and asks for one when the chat has none`,
+      `Typed /${COMMAND}, which opens the cockpit and asks for a board when the chat has none`,
     ).catch(() => 'failed' as const)
     if (sent !== 'sent') await update($, asking, () => (sent === 'busy' ? BUSY : UNASKED))
   })
@@ -1339,7 +1342,7 @@ const ask = async ($: EngineInterface): Promise<'asked' | 'asking' | 'no'> => {
  * still on its way in, does nothing. Being the person's prompt, it closes the
  * question on screen as any prompt of theirs does; the board the model prints
  * back asks it again if it is still open. With no board yet, the pane says
- * one is asked for, and at the turn's end what came of it, as `/pulse-live`'s
+ * one is asked for, and at the turn's end what came of it, as `/cockpit`'s
  * own ask does.
  */
 const refreshBoard = async ($: EngineInterface) => {
@@ -1357,7 +1360,7 @@ const refreshBoard = async ($: EngineInterface) => {
   let isTaken = false
   try {
     const [held, sessionId, was] = await Promise.all([read($, kept), $.session.id(), read($, asking)])
-    // Not while `/pulse-live`'s own ask is out, and only between turns.
+    // Not while `/cockpit`'s own ask is out, and only between turns.
     if (held === null || held.sessionId !== sessionId || was === ASKING || (await isBusy($))) return false
     const isBare = held.board === undefined
     if (isBare) await update($, asking, () => ASKING)
@@ -1393,12 +1396,17 @@ export const register: Register = on => {
     // Whatever chat this is, the engine has just said it is live.
     ended = undefined
     // The command first, so a record that cannot be written costs no command.
+    // Its old name runs it too. Where that name is held (pulse-live itself
+    // still installed), the engine refuses the whole registration, so
+    // `/cockpit` is then registered alone.
+    const spec = {
+      name: COMMAND,
+      description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
+      argumentHint: '[answer <number or answer>]',
+    }
     await $.command
-      .register({
-        name: COMMAND,
-        description: 'Show the pulse board in a pane, minimize it, hide it; or answer its question',
-        argumentHint: '[answer <number or answer>]',
-      })
+      .register({ ...spec, aliases: [ALIAS] })
+      .catch(() => $.command.register(spec))
       .catch(() => undefined)
     // A pane outlives a reload of this mod, and a turn does not wait for one:
     // what is kept about either is put right by what the engine says now.
@@ -1456,13 +1464,13 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // `/pulse-live` shows the whole board in a pane, minimizes it, then hides
+  // `/cockpit` shows the whole board in a pane, minimizes it, then hides
   // it. The engine's own list says whether the pane is on screen, so one the
   // person closed by its mark is shown again, not "hidden" a second time.
   // One that is open and unseen (behind another pane's tab, or drawn by no
   // surface yet) is closed and opened anew, which is what brings a pane to
   // the front: opening an open one leaves it where it is.
-  // `/pulse-live answer <which>` sends one of the board's answers instead.
+  // `/cockpit answer <which>` sends one of the board's answers instead.
   on('command.run', { command: COMMAND }, async ($, e) => {
     const which = ANSWERS.exec(e.args)
     // The person has the pane in hand: it is not opened on its own after this.
@@ -1480,29 +1488,29 @@ export const register: Register = on => {
     if (isSeen && (await read($, view)) !== 'compact') {
       await show($, 'compact')
 
-      return { text: 'Pulse board minimized. /pulse-live hides it.' }
+      return { text: 'Cockpit minimized. /cockpit hides it.' }
     }
     if (up !== undefined) await $.ui.close({ id: PANE })
     if (isSeen) {
       await show($, 'closed')
 
-      return { text: 'Pulse board hidden.' }
+      return { text: 'Cockpit hidden.' }
     }
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     await show($, opened.isPlaced ? 'full' : 'closed')
-    if (!opened.isPlaced) return { text: `Pulse board opened, but nothing draws it here yet: ${opened.reason}` }
+    if (!opened.isPlaced) return { text: `Cockpit opened, but nothing draws it here yet: ${opened.reason}` }
     // A pane with no board in it asks for one, so `/pulse` need not follow.
     const asked = await ask($).catch(() => 'no' as const)
 
     return {
       text:
         asked === 'asked'
-          ? 'Pulse board shown, and a board asked for. /pulse-live minimizes it.'
+          ? 'Cockpit shown, and a board asked for. /cockpit minimizes it.'
           : asked === 'asking'
-            ? 'Pulse board shown; a board is already asked for. /pulse-live minimizes it.'
-            : 'Pulse board shown. /pulse-live minimizes it.',
+            ? 'Cockpit shown; a board is already asked for. /cockpit minimizes it.'
+            : 'Cockpit shown. /cockpit minimizes it.',
     }
-  }).catch(() => ({ text: 'Pulse board: that could not be done.' }))
+  }).catch(() => ({ text: 'Cockpit: that could not be done.' }))
 
   // The person's own close, by the pane's mark or its key: the row comes back.
   on('ui.close', async ($, e, next) => {
@@ -1519,7 +1527,7 @@ export const register: Register = on => {
   // board's question: a typed answer is an answer too. Only a prompt known to
   // be theirs (`isTheirs`): not a notice the session got (an agent done, a
   // timer, a host's "finished a turn"), not one of no known origin, and not
-  // `/pulse-live` itself. Only such a prompt is the last prompt a board must
+  // `/cockpit` itself. Only such a prompt is the last prompt a board must
   // be newer than (`prompted`), so a notice neither closes nor stales one.
   on('prompt.submit', async ($, e, next) => {
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
@@ -1759,7 +1767,7 @@ export const register: Register = on => {
     )
   })
 
-  // The pane `/pulse-live` opens: the board, sized to where the surface
+  // The pane `/cockpit` opens: the board, sized to where the surface
   // seated it. Beside the transcript it is whole; above the prompt, where
   // rows are scarce, its tables are cut to what matters now; minimized, it
   // is a few lines. As a widget (a minimized pane on the desktop app) it is
