@@ -2215,8 +2215,9 @@ export const register: Register = (on, options) => {
       const done = await next(e)
       try {
         const { deny, agentId, model } = (done ?? {}) as { deny?: unknown; agentId?: unknown; model?: unknown }
-        // Any agent: its start, held for its end.
-        if (deny === undefined && isText(agentId) && agentId !== '') {
+        // Any agent's start, held for its end. A resumed run (an agent woken
+        // again, a teammate back from disk) is not a new start: it runs on untold.
+        if (deny === undefined && e.resume === undefined && isText(agentId) && agentId !== '') {
           const one = {
             agentType: e.subagentType,
             ...(isText(model) && model !== '' ? { model } : {}),

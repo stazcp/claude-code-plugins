@@ -102,6 +102,21 @@ test('an agent has its start and its end: type, model, outcome and cost', CLOSED
   ])
 })
 
+test('an agent woken again runs on untold: one start, one end', CLOSED, async ($, on) => {
+  const { clock, events } = host($, on, REPO)
+  await $.session.start(START)
+  await $.agent.spawn(SPAWN)
+  await $.turn.complete({ ...TURN, agentId: 'sa-1' })
+  // A message wakes it: the engine raises the spawn again, as a resume of the same id.
+  await $.agent.spawn({ ...(SPAWN as object), resume: { agentId: 'sa-1' } } as never)
+  await $.turn.complete({ ...TURN, agentId: 'sa-1' })
+  await clock.settle()
+  expect(events().filter(one => String(one.type).startsWith('agent.')).map(one => one.type)).toEqual([
+    'agent.start',
+    'agent.end',
+  ])
+})
+
 test('an agent another agent spawned names its parent', CLOSED, async ($, on) => {
   const { clock, events } = host($, on, REPO)
   await $.session.start(START)

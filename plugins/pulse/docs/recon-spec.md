@@ -99,7 +99,7 @@ object a line, each `{ v: 1, at, type, ... }`, `at` an ISO time. Types are in `t
 | `question.asked` / `question.answered` | `question`. Asked when the board's question first shows as open; answered by the person's next prompt (typed or a button). A question taken off the board with no prompt has no `answered` | time spent waiting on you |
 | `turn.start` / `turn.end` | `usage` as the record has it, less `at` (`contextPercent`, `costUsd`, `since`, …); `turn.end` also `reason` and `durationMs` | spend over time, burn rate |
 | `agent.start` / `agent.end` | `id`, `agentType`, `model`; a workflow agent's `runId` and `index`; start: `description`, `parentId`; end: `outcome` (`done`, `STUCK`, `NEEDS-USER` from the report's last such line, `failed` on an error or refusal, `aborted`), `costUsd` where the engine credits one (not a workflow's agents), `durationMs` | orc and agent insight |
-| `pr.opened` / `pr.merged` | `url`. Opened when a `gh pr create` call, the chat's or an agent's, prints it; merged when `gh` first says merged of a PR it had said was open (asked at most once a minute, at turn ends) | delivery |
+| `pr.opened` / `pr.merged` | `url`. Opened when a `gh pr create` call, the chat's or an agent's, prints it; merged when `gh` first says merged of a PR it had said was open (asked at most once a minute, as the record is written at a session's start and each turn's start and end) | delivery |
 | `compact` | `trigger` (`manual`, `auto`, `plugin`), `contextPercent` before it, `tokensBefore` and `tokensAfter` where the engine gives them; the main conversation's only, from the engine's `session.compact` hook | context health |
 
 - **Only what pulse saw.** `agent.end` is the end of the run an agent was spawned for: a teammate, or an agent woken
