@@ -82,7 +82,9 @@ test('the agents out each show their type, what they do, their time out and thei
   await $.session.start(START)
   await command($)
   const { lines } = await paneOn($, { bodyColumns: 100 })
-  expect(section(lines, 'Agents (3 out)')).toEqual([
+  // The rule counts them all by how they stand, the one done too; that one has no row.
+  expect(lines.find(line => line.startsWith('─ Agents'))).toMatch(/─ ▶2 ◆1 ✔1 ─$/)
+  expect(section(lines, 'Agents')).toEqual([
     '▶ tier-max         4m   Review the parser     Bash git diff --stat',
     '◆ Explore          30s  Find the locale code',
     '· general-purpose  0s   Write tests',
@@ -98,7 +100,7 @@ test('an agent leaves the list once it is done, and with none out the section go
   world.agents = AGENTS.map(agent => (agent.id === 'a1' ? { ...agent, status: 'completed' } : agent))
   await clock.advance(3_000)
   const { lines } = await paneOn($, { bodyColumns: 100 })
-  expect(section(lines, 'Agents (2 out)').map(line => line.slice(0, 9))).toEqual(['◆ Explore', '· general'])
+  expect(section(lines, 'Agents').map(line => line.slice(0, 9))).toEqual(['◆ Explore', '· general'])
   // Its time out moves on with each look.
   expect(section(lines, 'Agents')[0]).toContain('33s')
 
@@ -184,7 +186,7 @@ test('sections with nothing to show are left out, and every line fits at 40 colu
   world.trees = WORLD.trees
   await $.turn.complete(TURN)
   const narrow = await paneOn($, { bodyColumns: 40 })
-  expect(narrow.lines.some(line => line.startsWith('─ Agents (3 out)'))).toBe(true)
+  expect(narrow.lines.some(line => line.startsWith('─ Agents '))).toBe(true)
   expect(narrow.lines.some(line => line.startsWith('─ Worktrees'))).toBe(true)
   // The band keeps both its controls, short.
   expect(narrow.control).toBe('−')
@@ -275,7 +277,7 @@ test('`a` shows every live chat of the last week, sorted as recon sorts them, an
     // Needs you first, however old; then by last activity; this chat marked.
     '› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?',
     '  ◆ shop  Billing  ✔1  needs you: Ship it?',
-    '  ▶ shop  2 agents out',
+    '  ▶ shop  ▶2',
     '  · shop  CSV export  idle 2h  ctx 12%',
   ])
   expect(links).toEqual([

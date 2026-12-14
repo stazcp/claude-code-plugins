@@ -111,12 +111,54 @@ export type PulseRecord = {
   boardPath?: string
   /** The session's context fill and cost, as last measured. */
   usage?: Usage
+  /**
+   * This chat's agents and workflow runs, counted, from pulse 0.10.0: what the
+   * all-chats view and recon read of a chat's swarm. Absent while it has none.
+   */
+  agents?: Swarm
+}
+
+/**
+ * A chat's swarm, counted. Agents are the subagents and teammates the engine
+ * still lists (it drops a finished one a while after it ends); workflow runs
+ * are those this chat started while pulse ran.
+ */
+export type Swarm = {
+  /** Agents out now: pending, running or waiting. */
+  out: number
+  /** Of those, the ones waiting on the person. */
+  waiting: number
+  /** Agents listed as completed, and as failed. */
+  done: number
+  failed: number
+  /** The same counts by agent type without its plugin (`tier-fast`), the most out first; at most 10. */
+  types: { type: string; out: number; done: number; failed: number }[]
+  /** Workflow runs still running, and the agents those runs have started. */
+  workflows: number
+  workflowAgents: number
+  /** Of those agents, the ones seen to finish, and to fail; 0 where the engine did not say. */
+  workflowDone: number
+  workflowFailed: number
+  /** The runs running or ended in the last five minutes, the newest first; at most 5. */
+  runs: {
+    name: string
+    status: Run['status']
+    agents: number
+    done: number
+    failed: number
+    startedAt: string
+    endedAt?: string
+  }[]
 }
 
 /** How the pane stands: the whole board, a few lines of it, or not up. */
 export type View = 'closed' | 'full' | 'compact'
 
-/** One agent out (pending, running or waiting), as the pane lists it. */
+/**
+ * One agent the engine lists, as the pane draws it: out (pending, running or
+ * waiting), or finished (completed or failed), which is counted but has no
+ * row unless it failed.
+ */
 export type Agent = {
   id: string
   status: string
@@ -132,7 +174,7 @@ export type Agent = {
   tool?: string
 }
 
-/** This chat's agents out, as last looked at, and when. */
+/** This chat's agents, as last looked at, and when. */
 export type Agents = { sessionId: string; at: number; rows: Agent[] }
 
 /** One worktree the chat or its agents work in. */
@@ -154,11 +196,47 @@ export type Chat = {
   question?: string
   contextPercent?: number
   agentsOut: number
+  /** Its workflow runs still running, the agents they started, and those seen to fail (`agents` in its record). */
+  workflows?: number
+  workflowAgents?: number
+  workflowFailed?: number
   /** When its last turn ended. */
   lastTurnAt: string
   /** Its last activity: the latest of `updatedAt`, `lastTurnAt` and `turnStartedAt`, in ms. */
   lastAt: number
 }
+
+/**
+ * One workflow run this chat started, as its events told it: the Workflow
+ * call's answer, each of its agents' spawns and turn ends, and the session's
+ * list of background work or the run's notification for its end.
+ */
+export type Run = {
+  /** The run's id (`wf_…`), which its agents' spawns carry. */
+  runId?: string
+  /** The background task the Workflow call answered with, which the run's end names. */
+  taskId?: string
+  /** The Workflow call that started it, which its agents' spawns carry too. */
+  toolUseId?: string
+  /** The script's `meta.name`, else `workflow` until the call says. */
+  name: string
+  /** When it was seen to start, and to end, in milliseconds since the epoch. */
+  startedAt: number
+  endedAt?: number
+  /** How it stands: running, or how it ended (`completed` where only its leaving the list said so). */
+  status: 'running' | 'completed' | 'failed' | 'killed'
+  /** The agents its script started, and those whose turn ended with an answer or failed. */
+  agents: number
+  done: number
+  failed: number
+  /** The latest agents to fail, by their place in the run (from 1), and when; at most 2. */
+  failures: { index: number; at: number }[]
+  /** The agents still out, by id, each with its place in the run. */
+  pending: Record<string, number>
+}
+
+/** This chat's workflow runs, how many older ones were let go, and when they were last looked at. */
+export type Runs = { sessionId: string; at: number; rows: Run[]; earlier: number }
 
 /** Every live chat of the last week, sorted, and when they were read. */
 export type Chats = { at: number; rows: Chat[] }
@@ -197,8 +275,10 @@ declare module 'claude-code' {
       vouched: Shaped<{ sessionId: string; text: string; at: number } | null>
       /** Board texts a subagent's tool call was seen to write: never vouched for. */
       foreign: Shaped<{ sessionId: string; texts: string[] } | null>
-      /** This chat's agents out, as the open pane last looked. */
+      /** This chat's agents, as the open pane last looked. */
       agents: Shaped<Agents | null>
+      /** This chat's workflow runs, as their events told them. */
+      workflows: Shaped<Runs | null>
       /** The worktrees this chat and its agents work in, as last read. */
       worktrees: Shaped<Worktrees | null>
       /** Every live chat of the last week, for the all-chats view. */

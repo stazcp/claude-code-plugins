@@ -1,7 +1,7 @@
 {
   "name": "pulse",
-  "version": "0.9.0",
-  "description": "A compact markdown status board for multi-step work (what is done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents out, the worktrees in use and every live chat. /pulse prints or refreshes the board; /pulse --open, --min, --hide, --all and --answer <n> work the pane at once, with no model turn. Where the pane cannot run (managed settings that keep its hooks off, or a Claude Code before 2.1.332), /pulse still prints the board in the chat. One record per chat is kept in ~/.claude/pulse/sessions/<session id>.json for a board app. Watches; acts only on your own press or command.",
+  "version": "0.10.0",
+  "description": "A compact markdown status board for multi-step work (what is done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents and workflow runs out (a swarm folded by type, capped so the board stays in view), the worktrees in use and every live chat. /pulse prints or refreshes the board; /pulse --open, --min, --hide, --all and --answer <n> work the pane at once, with no model turn. Where the pane cannot run (managed settings that keep its hooks off, or a Claude Code before 2.1.332), /pulse still prints the board in the chat. One record per chat is kept in ~/.claude/pulse/sessions/<session id>.json for a board app. Watches; acts only on your own press or command.",
   "author": {
     "name": "Staz Christodoulakis",
     "url": "https://staz.ai"

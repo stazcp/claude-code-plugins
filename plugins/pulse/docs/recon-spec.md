@@ -5,7 +5,7 @@ Status: draft. This is the agreed direction; the details are open.
 **Naming:** from 0.9.0 the pane and its engine are part of the `pulse` plugin, next to the board skill. They were
 the cockpit plugin in 0.8.x (`/cockpit`) and pulse-live before that; `/cockpit` and `/pulse-live` stay as aliases for
 one release, and `/pulse --open`, `--min`, `--hide`, `--all` and `--answer` are the controls now. The pane itself is
-still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`). pulse acts on
+still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`, `agents`). pulse acts on
 one chat; recon observes all of them. The source of truth for current fields is `plugins/pulse/types/index.d.ts`.
 Anything marked **planned** does not exist yet.
 
@@ -32,7 +32,8 @@ recon must not recompute what pulse already writes (titles, usage, status, sorti
 ### Fields today
 
 Already in the record (see `types/index.d.ts`): session id, cwd, title (`name`), branch, dirty and ahead counts, PR,
-pane state, `endedAt`, and `usage` (context % and cost from `$.session.usage()`). recon currently ignores `name` and
+pane state, `endedAt`, `usage` (context % and cost from `$.session.usage()`), and from pulse 0.10.0 `agents`, the
+chat's swarm counted (see Swarms below). recon currently ignores `name` and
 `usage`. It should read them first and fall back to its transcript parsing only when they are missing.
 
 `usage` also says when it was taken and what its cost counts from (both from pulse 0.9.0):
@@ -119,19 +120,37 @@ Feasibility (engine build 2.1.341):
   idle. Loading a chat that is still open elsewhere is undocumented, and two processes would write one transcript.
   So end it first (after the warning above), and never load it while it is still live.
 
-## Follow-up: subagents of other chats, swarm-safe (pulse; planned)
+## Swarms: agents and workflow runs (pulse 0.10.0; built)
 
-In the all-chats view, show what each chat's subagents are doing, without a 100-agent swarm taking over the window.
+A chat's swarm shows in its own pane and, counted, on its line in every other chat's all-chats view, without a
+100-agent swarm taking over the window.
 
-- **Data:** each chat's pulse already writes its own `agents` section into its record (see Sections), so the
-  all-chats view reads other chats' records. No new engine API is needed.
-- **Collapsed by default:** one line per chat with counts by state, e.g. `▶ 37  ✔ 58  ✖ 2  ◆ 1`, plus the biggest
-  group by type or tier (`tier-fast ×40`).
-- **Only exceptions get their own rows:** stuck or failed, waiting on the user, and the longest-running few. Capped at
-  about 3 rows per chat, then `+N more`.
-- **Expand one chat at a time** to a grouped list (by type or tier, then state), still capped and scrollable, never
-  the whole window.
-- recon gets the same data and can show the full, uncapped swarm, since a web page has room for it.
+- **Agents** (subagents and teammates, from `$.agent.list()`, nested ones included): the pane's Agents rule counts
+  them by state at its right (`▶5 ◆1 ✔2 ✖1`). Up to 3 out, each has a row. Past that they fold into a line per type
+  or tier, the most out first (`▶ tier-fast  ×40 · ✔58 ✖2`), at most 3 lines plus `+N more out`, and only the agents
+  in trouble (waiting on the user, then failed) keep a row, at most 2.
+- **Workflow runs**: no engine call lists them, so pulse counts them from events. The `Workflow` call's answer
+  (task id, run id, name), each agent's `agent.spawn` (`workflow.runId`, `agentIndex`, the agent id), that agent's
+  `turn.complete` (`answer` is done; `error` or `refusal` is failed; `aborted` is neither), and the run's end from
+  `background_tasks` at each Stop and SubagentStop (a run no longer listed has ended) or from its notice
+  (`<task-id>`, `<status>` completed, failed or killed). All of these were seen on a live run on build 2.1.347. The
+  pane has a line per run: agents started, done once any agent's end is seen (`N agents · running` before that),
+  failures, and age. An agent seen to fail gets a row of its own, at most 2. A run that ended stays 5 minutes, then
+  folds into `+N earlier runs`; 3 runs at most have a line, and `+N more running` counts the rest. pulse only knows
+  runs started while it ran.
+- **Capped**: neither section can push the board's queue and steps off the pane. Each has a fixed line cap, and
+  neither shows above the prompt (`inline`), where rows are scarce, or minimized, where the head counts them
+  instead (`3 agents  wf 2`).
+- **Other chats**: each chat's pulse writes the counts into its record as `agents` (additive; see
+  `types/index.d.ts`, `Swarm`): `out`, `waiting`, `done`, `failed`, the same by `types` (10 at most), `workflows`
+  running with their `workflowAgents`, `workflowDone` and `workflowFailed`, and the `runs` running or ended in the
+  last 5 minutes (5 at most; the record is written again as one folds away, so an idle chat's list stays current).
+  The all-chats line reads it: `▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)` (a chat with an open question
+  shows `◆` and its question there instead).
+  The record is written again within 2 seconds of a run changing, once for all the changes in that time.
+- **recon** reads the same `agents` section and can show more of it, since a web page has room. pulse writes counts
+  and recent runs, not every agent: the per-agent list stays the pane's.
+- **Not built yet:** expanding one chat's swarm in the all-chats view, and per-agent rows of other chats.
 
 ## recon features (its job)
 
