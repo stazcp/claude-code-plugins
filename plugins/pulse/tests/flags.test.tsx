@@ -143,7 +143,7 @@ test("a flag the person typed does not close the board's question", CLOSED, asyn
 
 test('on a Claude Code older than 2.1.332 the cockpit stays off, and the flags go to the skill', async ($, on) => {
   const ran = skill(on)
-  const { clock, commands, panes, pulse } = host($, on, { ...REPO, engine: '2.1.331' })
+  const { asked, clock, commands, panes, pulse } = host($, on, { ...REPO, engine: '2.1.331' })
   await $.session.start(START)
   // A turn's start is where a pane no surface drew is shown: none here either.
   await $.turn.start({ text: 'go', turnId: 't1' })
@@ -155,4 +155,8 @@ test('on a Claude Code older than 2.1.332 the cockpit stays off, and the flags g
   expect([...panes]).toEqual([])
   expect(await rowOn($)).toBe('')
   expect(pulse()).toBeUndefined()
+  // A subagent's tool call is not looked into either: nothing is run for it.
+  await $.tool.call({ tool: 'Bash', command: 'make test', agentId: 'a1' } as never)
+  await clock.settle()
+  expect([asked('git'), asked('gh'), asked('ls'), asked('id')]).toEqual([0, 0, 0, 0])
 })

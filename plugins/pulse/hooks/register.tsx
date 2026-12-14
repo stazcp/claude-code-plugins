@@ -665,10 +665,12 @@ let isAutoOpen = true
 // the cockpit stays off: no command, no row, no pane, no record, and
 // `/pulse`'s flags go on to the skill, which says the pane is not here.
 const FLOOR = [2, 1, 332] as const
-let isOff = false
 // The engine's answer, asked once per load: a write can come before
 // `session.start` has asked, and waits on it.
 let fits: Promise<boolean> | undefined
+
+/** Whether the cockpit is off here: asked of the engine once per load, and waited on by every hook. */
+const isOffNow = async ($: EngineInterface) => !(await (fits ??= engineFits($)))
 
 /** Whether this engine is at least `FLOOR`; an engine that cannot say is not. */
 const engineFits = async ($: EngineInterface) => {
@@ -1504,8 +1506,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     // Too old a Claude Code: the cockpit stays off, and the skill is all.
-    isOff = !(await (fits ??= engineFits($)))
-    if (isOff) return started
+    if (await isOffNow($)) return started
     // Whatever chat this is, the engine has just said it is live.
     ended = undefined
     // The command first, so a record that cannot be written costs no command.
@@ -1563,6 +1564,8 @@ export const register: Register = (on, options) => {
   // However a chat ends (the person leaves, a /clear, a resume, the process
   // told to stop), its record says so.
   on('session.end', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (ENDS.includes(e.reason)) {
       ended = e.sessionId
       endSeq += 1
@@ -1641,7 +1644,7 @@ export const register: Register = (on, options) => {
   // hook does not run (managed settings, an older Claude Code), the flag
   // reaches the skill, which says the pane is not here and prints the board.
   on('command.run', { command: SKILL_COMMAND }, async ($, e, next) => {
-    const flag = isOff ? null : FLAGS.exec(e.args)
+    const flag = (await isOffNow($)) ? null : FLAGS.exec(e.args)
     if (flag === null) return next(e)
     const name = (flag[1] ?? '').toLowerCase()
     const rest = flag[2] === '' ? undefined : flag[2]
@@ -1664,6 +1667,8 @@ export const register: Register = (on, options) => {
 
   // The person's own close, by the pane's mark or its key: the row comes back.
   on('ui.close', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (e.id === PANE) {
       // Not the mod's own unload: a reload keeps what the person did.
       if (e.origin?.kind !== 'unload') await settle($).catch(() => undefined)
@@ -1680,6 +1685,8 @@ export const register: Register = (on, options) => {
   // the pane's own commands (`/cockpit`, a `/pulse` pane flag). Only such a prompt is the last prompt a board must
   // be newer than (`prompted`), so a notice neither closes nor stales one.
   on('prompt.submit', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
     if (isPerson && !isPaneCommand(e.command)) {
       await prompt($).catch(() => undefined)
@@ -1708,6 +1715,8 @@ export const register: Register = (on, options) => {
   // found wherever its `$TMPDIR` is. Passes every call on unchanged, and
   // runs it once.
   on('tool.call', { tool: WATCHED }, async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     // Taken before anything is awaited: a chat that ends from here on ends
     // while the call runs.
     const ends = endSeq
@@ -1790,6 +1799,8 @@ export const register: Register = (on, options) => {
   // The engine says the session has nothing running: no main turn is either,
   // so a turn end this mod missed holds nothing back.
   on('session.state', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const { status } = e as { status?: string }
     // `waiting` is a prompt waiting on the person (a permission prompt, say),
     // which can be in the middle of a turn: not idle.
@@ -1807,6 +1818,7 @@ export const register: Register = (on, options) => {
   // carry the figures there.
   try {
     on('session.measure', async ($, e, next) => {
+      if (await isOffNow($)) return next(e)
       const done = await next(e)
       if (!(e.changed ?? []).some(unit => unit === 'context' || unit === 'cost')) return done
       const [held, sessionId] = await Promise.all([read($, kept), $.session.id()])
@@ -1824,6 +1836,8 @@ export const register: Register = (on, options) => {
   // A turn of the main conversation begins: no answer is sent until it ends.
   // The record says so too, so a reader tells a running turn from an idle one.
   on('turn.start', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (e.agentId === undefined) {
       await update($, isWorking, () => true)
       await record($, 'working')
@@ -1836,6 +1850,8 @@ export const register: Register = (on, options) => {
 
   // The main conversation's turn end, never a subagent's.
   on('turn.complete', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const done = await next(e)
     if (e.agentId !== undefined) return done
     await update($, isWorking, () => false)
@@ -1867,7 +1883,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const held = await shownOf($)
     const isUp = (await read($, view)) !== 'closed'
-    if (isOff || e.props.hasSurvey || held === null || isUp) return next(e)
+    if (e.props.hasSurvey || held === null || isUp || (await isOffNow($))) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
     const width = Math.max(NARROW, e.props.bodyColumns)

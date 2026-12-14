@@ -634,10 +634,12 @@ claude plugin uninstall pulse-live@staz
 Nothing else moves: the record is still `~/.claude/pulse/sessions/<session
 id>.json` with the same fields (and two new ones, `usage.at` and
 `usage.since`), and the boards are read from the same files. `/cockpit` and
-`/pulse-live` still work the pane for one release; while the old cockpit or
-pulse-live plugin is still installed it holds those names, and pulse
-registers neither. The pane now opens on its own in every chat, not only in
-an orc session; the `openPane` option above turns that off.
+`/pulse-live` still work the pane for one release. While the old plugin is
+still installed it keeps its names (pulse then registers `/cockpit` alone
+beside pulse-live, and neither beside cockpit), and its mod runs beside
+pulse's: two rows, and two writers of each chat's record. Take it off as
+above. The pane now opens on its own in every chat, not only in an orc
+session; the `openPane` option above turns that off.
 
 ## Develop
 
