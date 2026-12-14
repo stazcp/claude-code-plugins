@@ -11,7 +11,7 @@ const STILL = 'Cockpit shown; a board is already asked for. /cockpit minimizes i
 const ASKING = 'Asking for a board…'
 const RUNNING = 'No board yet, and a turn is running: ask for /pulse once it ends.'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
-const CUT = 'Asked for a board, but the turn ended before one came: open the pane again to ask again.'
+const CUT = 'Asked for a board, but the turn ended before one came: /pulse asks again.'
 const MISSED =
   'Asked for a board, and none came back. Pulse 0.4.0 or later writes one where this pane reads it: check it is installed and its Bash call allowed, then ask for /pulse.'
 

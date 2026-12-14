@@ -155,6 +155,8 @@ export type World = {
   isOldHeld?: boolean
   /** What the engine says the session is doing, where it says. */
   doing?: 'busy' | 'waiting' | 'idle'
+  /** The engine's version, as `$.session.version()` says it; 2.1.341 when absent. */
+  engine?: string
   /** The agent the session runs as (`--agent`); absent for none. */
   agent?: string
   /** Each file's last-written time, by path, as a listing tells it; absent ones are untold (0). */
@@ -243,6 +245,7 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
       ...(world.agent === undefined ? {} : { agentType: world.agent }),
     } as never,
   }))
+  on('session.version', () => ({ value: { version: world.engine ?? '2.1.341', base: world.engine ?? '2.1.341' } }))
   on('session.usage', () => (world.usage === undefined ? { deny: 'no such call' } : { value: world.usage }) as never)
   on('agent.list', () => ({
     value: (world.agents ?? ['running', 'waiting', 'idle', 'completed']).map(agent =>

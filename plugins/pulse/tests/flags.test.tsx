@@ -140,3 +140,17 @@ test("a flag the person typed does not close the board's question", CLOSED, asyn
   // Minimized, the row is back, question and all.
   expect(await rowOn($)).toMatch(/needs you: Ship filters/)
 })
+
+test('on a Claude Code older than 2.1.332 the cockpit stays off, and the flags go to the skill', async ($, on) => {
+  const ran = skill(on)
+  const { clock, commands, panes, pulse } = host($, on, { ...REPO, engine: '2.1.331' })
+  await $.session.start(START)
+  await $.turn.complete(TURN)
+  await clock.settle()
+  expect(await pulseCommand($, '--open')).toBe(SKILL_RAN)
+  expect(ran).toEqual(['--open'])
+  expect(commands).toEqual([])
+  expect([...panes]).toEqual([])
+  expect(await rowOn($)).toBe('')
+  expect(pulse()).toBeUndefined()
+})

@@ -83,7 +83,7 @@ const BUSY = 'No board yet, and a turn is running: ask for /pulse once it ends.'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
 const MISSED =
   'Asked for a board, and none came back. Pulse 0.4.0 or later writes one where this pane reads it: check it is installed and its Bash call allowed, then ask for /pulse.'
-const CUT = 'Asked for a board, but the turn ended before one came: open the pane again to ask again.'
+const CUT = 'Asked for a board, but the turn ended before one came: /pulse asks again.'
 // The consent a press of the band's refresh sends `ASK` with.
 const REFRESHED = 'Pressed refresh on the pulse board, which asks for the board again'
 // How often an open pane looks for a board written since the record was: a
@@ -660,6 +660,28 @@ let writing: Promise<unknown> = Promise.resolve()
 let ended: string | undefined
 // Whether the pane opens on its own, once per chat: the `openPane` option.
 let isAutoOpen = true
+// The Claude Code the cockpit is built for. On an older one that still loads
+// this module (pulse states no engines floor, so its skill installs on any),
+// the cockpit stays off: no command, no row, no pane, no record, and
+// `/pulse`'s flags go on to the skill, which says the pane is not here.
+const FLOOR = [2, 1, 332] as const
+let isOff = false
+// The engine's answer, asked once per load: a write can come before
+// `session.start` has asked, and waits on it.
+let fits: Promise<boolean> | undefined
+
+/** Whether this engine is at least `FLOOR`; an engine that cannot say is not. */
+const engineFits = async ($: EngineInterface) => {
+  const said = await Promise.resolve()
+    .then(() => $.session.version())
+    .catch(() => undefined)
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(said?.base ?? said?.version ?? '')
+  if (parts === null) return false
+  const [major, minor, patch] = parts.slice(1).map(Number) as [number, number, number]
+  const [a, b, c] = FLOOR
+
+  return major !== a ? major > a : minor !== b ? minor > b : patch >= c
+}
 // Where the last record looked for its chat's board, for the open pane to look again.
 let boardAt: { sessionId: string; paths: string[] } | undefined
 // The board file the chat's main conversation last said it wrote, under its
@@ -828,7 +850,7 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
 }
 
 const queued = ($: EngineInterface, turn?: Auto['turn'], only?: string) => {
-  const next = writing.then(() => write($, turn, only))
+  const next = writing.then(async () => ((await (fits ??= engineFits($))) ? write($, turn, only) : undefined))
   writing = next.catch(() => undefined)
 
   return next
@@ -841,6 +863,7 @@ const queued = ($: EngineInterface, turn?: Auto['turn'], only?: string) => {
  */
 const end = ($: EngineInterface, sessionId: string, isEnd = true) => {
   const next = writing.then(async () => {
+    if (!(await (fits ??= engineFits($)))) return
     const [home, at] = await Promise.all([$.env.get('HOME'), $.clock.now()])
     if (home === undefined || home === '') return
     const file = recordOf(home, sessionId)
@@ -1480,6 +1503,9 @@ export const register: Register = (on, options) => {
   // turn starts.
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    // Too old a Claude Code: the cockpit stays off, and the skill is all.
+    isOff = !(await (fits ??= engineFits($)))
+    if (isOff) return started
     // Whatever chat this is, the engine has just said it is live.
     ended = undefined
     // The command first, so a record that cannot be written costs no command.
@@ -1615,7 +1641,7 @@ export const register: Register = (on, options) => {
   // hook does not run (managed settings, an older Claude Code), the flag
   // reaches the skill, which says the pane is not here and prints the board.
   on('command.run', { command: SKILL_COMMAND }, async ($, e, next) => {
-    const flag = FLAGS.exec(e.args)
+    const flag = isOff ? null : FLAGS.exec(e.args)
     if (flag === null) return next(e)
     const name = (flag[1] ?? '').toLowerCase()
     const rest = flag[2] === '' ? undefined : flag[2]
@@ -1841,7 +1867,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const held = await shownOf($)
     const isUp = (await read($, view)) !== 'closed'
-    if (e.props.hasSurvey || held === null || isUp) return next(e)
+    if (isOff || e.props.hasSurvey || held === null || isUp) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
     const width = Math.max(NARROW, e.props.bodyColumns)

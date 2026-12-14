@@ -348,9 +348,10 @@ and acts only on your own press or command; with orc-ledger installed too,
 each keeps its own row. The `openPane` option in `/config` keeps the pane
 from opening on its own.
 
-Where the cockpit can't run (a Claude Code older than 2.1.332, or managed
-settings that keep a user plugin's hooks off), `/pulse` prints the board in
-the chat as ever. See [its README](plugins/pulse/README.md) for the row, the
+Where the cockpit can't run (a Claude Code older than 2.1.332, where it
+stays off, or managed settings that keep a user plugin's hooks off), `/pulse`
+prints the board in the chat as ever, and a pane flag gets one line saying
+the pane is not running. See [its README](plugins/pulse/README.md) for the row, the
 pane, the record's shape and how to read it.
 
 Before 0.9.0 the cockpit was a plugin of its own (cockpit, and pulse-live

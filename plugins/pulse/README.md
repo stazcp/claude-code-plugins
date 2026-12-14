@@ -22,9 +22,12 @@ Where your work stands, at a glance. Two parts in one plugin:
 ```
 
 The board works on its own. Where the cockpit cannot run (a Claude Code
-older than 2.1.332, or managed settings that keep a user plugin's hooks from
-running), `/pulse` prints the board in the chat, as it always has, and the
-pane's flags say in one line that the pane is not there.
+older than 2.1.332, where it stays off, or managed settings that keep a user
+plugin's hooks from running), `/pulse` prints the board in the chat, as it
+always has. A pane flag then reaches the skill, which says in one line that
+the pane is not running: `--open` and `--all` print the board under that
+line, `--hide` and `--min` print the line alone, and `--answer` is taken as
+your answer to the board's question.
 
 ## Commands
 
