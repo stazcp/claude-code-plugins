@@ -179,3 +179,35 @@ test('the refresh is not drawn minimized, in the all-chats view or as a widget',
   expect(await ui.find({ type: 'Button', key: 'refresh' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('an answer and a refresh pressed together send one prompt, and nothing is queued', async ($, on) => {
+  const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
+  await $.turn.complete(TURN)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await Promise.all([ui.press({ key: 'refresh' }), ui.press({ key: 'answer-1' })])
+  await ui.unmount()
+  expect(prompts).toEqual([REFRESH])
+  await $.turn.complete({ ...TURN, turnId: 't2' })
+  expect(prompts).toEqual([REFRESH])
+})
+
+test("a refresh does nothing while /pulse-live's own ask for a board is out", async ($, on) => {
+  const { clock, prompts } = host($, on, { ...REPO, board: undefined })
+  await $.session.start(START)
+  await clock.settle()
+
+  // The command asks once it has answered; a press before then sends nothing.
+  await command($)
+  await press($)
+  await clock.settle()
+  expect(prompts).toEqual([REFRESH])
+})
+
+test("this mod's own prompt, dropped, leaves the question open", async ($, on) => {
+  const { world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
+  await $.turn.complete(TURN)
+  world.isDeaf = true
+  await $.prompt.submit({ text: REFRESH.text, origin: REFRESH.origin } as never)
+  expect((await paneOn($)).lines).toContain(QUESTION)
+})

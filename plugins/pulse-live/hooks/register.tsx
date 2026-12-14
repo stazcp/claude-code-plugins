@@ -193,6 +193,8 @@ const panel = atom({ plugin: 'pulse-live', key: 'panel' } as const, 'board' as P
 const refreshing = atom({ plugin: 'pulse-live', key: 'refreshing' } as const, null as number | null)
 // The number the next refresh press takes.
 let presses = 0
+// This mod's prompts on their way in now (`submitAs`).
+let outgoing = 0
 
 /**
  * The session's context fill and cost as the engine itself counts them (the
@@ -1158,17 +1160,28 @@ const isBusy = ($: EngineInterface) => read($, isWorking)
  * the engine refuses both.
  */
 const submitAs = async ($: EngineInterface, text: string, consent: string) => {
-  const once = async (withConsent: boolean) => {
-    const args = { text, asUser: true, ...(withConsent ? { consent } : {}) }
-    const entered = await $.prompt.submit(args as Parameters<typeof $.prompt.submit>[0])
+  // One prompt of this mod's at a time, and none into a running turn: of an
+  // answer and a refresh pressed together, one goes and the other is not
+  // queued behind it. Counted before anything is awaited, so two calls
+  // cannot both find none out.
+  if (outgoing > 0) return false
+  outgoing += 1
+  try {
+    if (await isBusy($)) return false
+    const once = async (withConsent: boolean) => {
+      const args = { text, asUser: true, ...(withConsent ? { consent } : {}) }
+      const entered = await $.prompt.submit(args as Parameters<typeof $.prompt.submit>[0])
 
-    return entered.drop === undefined
+      return entered.drop === undefined
+    }
+    const isTaken = await once(true).catch(() => once(false))
+    // It is the person's prompt: what was asked before it is answered.
+    if (isTaken) await prompt($).catch(() => undefined)
+
+    return isTaken
+  } finally {
+    outgoing -= 1
   }
-  const isTaken = await once(true).catch(() => once(false))
-  // It is the person's prompt: what was asked before it is answered.
-  if (isTaken) await prompt($).catch(() => undefined)
-
-  return isTaken
 }
 
 /**
@@ -1330,21 +1343,22 @@ const refreshBoard = async ($: EngineInterface) => {
   })
   if (!isMine) return false
   const giveUp = () => update($, refreshing, was => (was === mine ? null : was))
-  const [held, sessionId] = await Promise.all([read($, kept), $.session.id()])
-  if (held === null || held.sessionId !== sessionId || (await isBusy($))) {
-    await giveUp()
+  let isTaken = false
+  try {
+    const [held, sessionId, was] = await Promise.all([read($, kept), $.session.id(), read($, asking)])
+    // Not while `/pulse-live`'s own ask is out, and only between turns.
+    if (held === null || held.sessionId !== sessionId || was === ASKING || (await isBusy($))) return false
+    const isBare = held.board === undefined
+    if (isBare) await update($, asking, () => ASKING)
+    isTaken = await submitAs($, ASK, REFRESHED).catch(() => false)
+    if (!isTaken && isBare) await update($, asking, () => UNASKED)
 
-    return false
+    return isTaken
+  } finally {
+    // Whatever stopped it short, the mark goes with it; one that went is let
+    // go when its prompt is in or its turn ends.
+    if (!isTaken) await giveUp().catch(() => undefined)
   }
-  const isBare = held.board === undefined
-  if (isBare) await update($, asking, () => ASKING)
-  const isTaken = await submitAs($, ASK, REFRESHED).catch(() => false)
-  if (!isTaken) {
-    await giveUp()
-    if (isBare) await update($, asking, () => UNASKED)
-  }
-
-  return isTaken
 }
 
 /** A span's style as a Text takes it, with nothing left `undefined`. */
@@ -1497,7 +1511,11 @@ export const register: Register = on => {
   // be newer than (`prompted`), so a notice neither closes nor stales one.
   on('prompt.submit', async ($, e, next) => {
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
-    if (isPerson && e.command?.name !== COMMAND) {
+    // This mod's own prompt closes the question once it is taken (`submitAs`),
+    // so one that is dropped or refused leaves it open.
+    const { name } = (e.origin ?? {}) as { name?: unknown }
+    const isOwn = e.origin?.kind === 'plugin' && name === COMMAND
+    if (isPerson && !isOwn && e.command?.name !== COMMAND) {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
       void queued($).catch(() => undefined)
@@ -1626,7 +1644,10 @@ export const register: Register = on => {
   // so a turn end this mod missed holds nothing back.
   on('session.state', async ($, e, next) => {
     const { status } = e as { status?: string }
-    if (status === 'idle' || status === 'waiting') await update($, isWorking, () => false)
+    if (status === 'idle' || status === 'waiting') {
+      await update($, isWorking, () => false)
+      await update($, refreshing, () => null)
+    }
 
     return next(e)
   }).catch(($, e, next) => next(e))
