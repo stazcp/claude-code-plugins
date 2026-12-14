@@ -301,6 +301,18 @@ test('a workflow run is drawn live from its events, written into the record, and
   expect(JSON.parse(writes.get(FILE) ?? '{}').agents.runs).toEqual([])
 })
 
+test("with the pane hidden, an ended run still leaves the record's recent runs after five minutes", CLOSED, async ($, on) => {
+  const { clock, writes } = host($, on, { ...REPO, agents: [], workflow: LAUNCHED })
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Workflow', name: 'review-changes' } as never)
+  await $.agent.spawn(spawnOf(1))
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as never)
+  await clock.advance(3_000)
+  expect(JSON.parse(writes.get(FILE) ?? '{}').agents.runs).toHaveLength(1)
+  await clock.advance(5 * MINUTE)
+  expect(JSON.parse(writes.get(FILE) ?? '{}').agents.runs).toEqual([])
+})
+
 test("a run's notice says how it ended, and an engine with no list of background work leaves it running", CLOSED, async ($, on) => {
   host($, on, { ...REPO, agents: [], workflow: { ...LAUNCHED, taskId: 'task-7' } })
   await $.session.start(START)

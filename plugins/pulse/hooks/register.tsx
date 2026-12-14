@@ -22,7 +22,7 @@ import type {
 } from '../types'
 import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, sortChats, toolOf } from './lines'
 import type { Answered, Line, Span } from './lines'
-import { agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
+import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
@@ -1173,13 +1173,18 @@ const changeRuns = async ($: EngineInterface, change: (was: Runs, at: number) =>
   const now = runsOf(held, sessionId)
   if (change(now, at) === now) return
   let isChanged = false
+  let isEnded = false
   await update($, runs, was => {
     const before = runsOf(was, sessionId)
     const after = change(before, at)
     isChanged = after !== before
+    isEnded = after.rows.some(run => run.endedAt === at && !before.rows.includes(run))
 
     return isChanged ? after : was
   })
+  // A run that ended here leaves the record's recent runs five minutes on,
+  // pane up or not, and whether or not a turn comes to write it.
+  if (isEnded) $.clock.after(RECENT_MS + SWARM_MS, () => void queued($, undefined, sessionId).catch(() => undefined))
   if (!isChanged || isSwarmQueued) return
   isSwarmQueued = true
   // Whichever chat is in this process by then: a /clear or a resume in the
@@ -1952,16 +1957,18 @@ export const register: Register = (on, options) => {
     // The session's background work in flight, as each Stop and SubagentStop
     // hears it (`stopped`).
     on('classic.Stop', async ($, e, next) => {
-      const done = await next(e)
+      // Read before the hooks beneath run: the list is of the moment the
+      // event was raised, and a run launched while they run is not on it.
       if (!(await isOffNow($))) await stopped($, e.background_tasks)
 
-      return done
+      return next(e)
     }).catch(($, e, next) => next(e))
     on('classic.SubagentStop', async ($, e, next) => {
-      const done = await next(e)
+      // Read before the hooks beneath run: the list is of the moment the
+      // event was raised, and a run launched while they run is not on it.
       if (!(await isOffNow($))) await stopped($, e.background_tasks)
 
-      return done
+      return next(e)
     }).catch(($, e, next) => next(e))
   } catch {
     // No such event here.
