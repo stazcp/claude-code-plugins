@@ -1398,15 +1398,22 @@ export const register: Register = on => {
     // The command first, so a record that cannot be written costs no command.
     // Its old name runs it too. Where that name is held (pulse-live itself
     // still installed), the engine refuses the whole registration, so
-    // `/cockpit` is then registered alone.
-    const spec = {
-      name: COMMAND,
-      description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
-      argumentHint: '[answer <number or answer>]',
-    }
+    // `/cockpit` is then registered alone. Both spelled out in full, so
+    // `claude plugin validate` reads every name this mod registers.
     await $.command
-      .register({ ...spec, aliases: [ALIAS] })
-      .catch(() => $.command.register(spec))
+      .register({
+        name: COMMAND,
+        description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
+        argumentHint: '[answer <number or answer>]',
+        aliases: [ALIAS],
+      })
+      .catch(() =>
+        $.command.register({
+          name: COMMAND,
+          description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
+          argumentHint: '[answer <number or answer>]',
+        }),
+      )
       .catch(() => undefined)
     // A pane outlives a reload of this mod, and a turn does not wait for one:
     // what is kept about either is put right by what the engine says now.
