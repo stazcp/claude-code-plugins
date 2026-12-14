@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { BUSY, END, TYPED, rowOn } from './draw'
 import type { Engine } from './draw'
-import { CLOSED, FILE, GIT_DIR, HOME, SESSION, START, STATUS, TURN, host, pulseOf, tmpOf } from './host'
+import { CLOSED, EVENTS, FILE, GIT_DIR, HOME, SESSION, START, STATUS, TURN, host, pulseOf, tmpOf } from './host'
 
 // Pulse 0.6.0 writes the board under its own `$TMPDIR`, which the sandbox
 // always lets it write, and prints where; this mod's `$TMPDIR` is not the
@@ -133,7 +133,8 @@ for (const [what, printed] of [
 
     expect(pulse().boardPath).toBeUndefined()
     expect(pulse().board).toBeUndefined()
-    expect(reads().filter(path => !path.startsWith(GIT_DIR) && path !== FILE)).toEqual([])
+    // Its own record and events are read; no file the call printed is.
+    expect(reads().filter(path => !path.startsWith(GIT_DIR) && path !== FILE && path !== EVENTS)).toEqual([])
   })
 }
 

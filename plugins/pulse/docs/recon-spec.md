@@ -5,7 +5,7 @@ Status: draft. This is the agreed direction; the details are open.
 **Naming:** from 0.9.0 the pane and its engine are part of the `pulse` plugin, next to the board skill. They were
 the cockpit plugin in 0.8.x (`/cockpit`) and pulse-live before that; `/cockpit` and `/pulse-live` stay as aliases for
 one release, and `/pulse --open`, `--min`, `--hide`, `--all` and `--answer` are the controls now. The pane itself is
-still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`, `agents`). pulse acts on
+still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`, `agents`, `sections`). pulse acts on
 one chat; recon observes all of them. The source of truth for current fields is `plugins/pulse/types/index.d.ts`.
 Anything marked **planned** does not exist yet.
 
@@ -32,8 +32,8 @@ recon must not recompute what pulse already writes (titles, usage, status, sorti
 ### Fields today
 
 Already in the record (see `types/index.d.ts`): session id, cwd, title (`name`), branch, dirty and ahead counts, PR,
-pane state, `endedAt`, `usage` (context % and cost from `$.session.usage()`), and from pulse 0.10.0 `agents`, the
-chat's swarm counted (see Swarms below). recon currently ignores `name` and
+pane state, `endedAt`, `usage` (context % and cost from `$.session.usage()`), from pulse 0.10.0 `agents`, the
+chat's swarm counted (see Swarms below), and from pulse 0.11.0 `sections` (below). recon currently ignores `name` and
 `usage`. It should read them first and fall back to its transcript parsing only when they are missing.
 
 `usage` also says when it was taken and what its cost counts from (both from pulse 0.9.0):
@@ -61,38 +61,58 @@ cd '<cwd>' && claude --resume <sessionId>
   shows a warning beside the command: resuming it here while it is open in another terminal makes two processes
   write one transcript.
 
-### Sections (planned)
+### Sections (pulse 0.11.0; built)
 
-pulse will write everything its panel shows as a list of generic sections, so recon can show any of them
-without new code:
+pulse writes what its pane shows as a list of generic sections, so recon can show any of them without new code:
 
 ```json
 "sections": [
-  { "id": "summary",  "title": "Summary",   "text": "One or two sentences on what this chat is doing." },
-  { "id": "agents",   "title": "Subagents", "rows": [ { "sym": "▶", "name": "tier-strong", "fact": "running tests" } ] },
-  { "id": "trees",    "title": "Worktrees", "rows": [ { "sym": "·", "name": "../repo-feature", "fact": "branch feature, 2 ahead" } ] },
-  { "id": "board",    "title": "Board",     "rows": [ { "sym": "✔", "name": "tests", "fact": "212 passing", "url": "…" } ] }
+  { "id": "summary", "title": "Summary",   "text": "One or two sentences on what this chat is doing.", "at": "…" },
+  { "id": "board",   "title": "Board",     "text": "Search rework",
+    "rows": [ { "sym": "◆", "name": "Search", "fact": "needs you · #12", "url": "…" }, { "sym": "✔", "name": "tests", "fact": "212 passing" } ], "at": "…" },
+  { "id": "trees",   "title": "Worktrees", "rows": [ { "sym": "·", "name": "repo-feature", "fact": "feature · 1 changed · 2 ahead" } ], "at": "…" }
 ]
 ```
 
 - A row is `{ sym, name, fact, url? }`, the same shape and symbols as a pulse board (`✔ ▶ ✖ ◆ ·`).
-- A section is `{ id, title, text? , rows? , at? }`, where `at` is when it was last computed.
+- A section is `{ id, title, text?, rows?, at }`. `at` is when its content last changed, as an ISO time.
+- `summary` is the board's summary; `board` is its queue rows (a unit's reference after its state), then its step
+  rows, with the board's title as `text`; `trees` is the worktrees the chat and its agents out work in, the chat's own
+  first, one row each with its branch, changed files and commits ahead (`name` is the folder's name). Each is there
+  only while it has something to say.
+- **The swarm stays its own field.** `agents` (see Swarms below) is the agents' section; `sections` does not repeat it.
 - **recon renders unknown section ids with one generic renderer** (title, then rows). "Enabling" a feature in recon
   means adding a custom view for its id (charts, links, history). Until then the generic view covers it.
-- pulse collects these on its own throttle (about 5 s), whether or not its pane is open.
+- pulse looks again about every 5 s, whether or not its pane is open: the worktrees when the agents out (or their
+  folders) changed or a turn has ended since. It rewrites the record only when a section would say something new, so
+  a look that finds the same content leaves `at`, `updatedAt` and the file alone. Every other write (a turn's start
+  and end, a board, a PR) carries the sections as they stand.
 
-### Events for history (planned)
+### Events for history (pulse 0.11.0; built)
 
-recon's observability needs facts with times, not just the latest state. pulse will append them to the record (or a
-sibling `<sessionId>.events.jsonl`; open question), one per change:
+recon's observability needs facts with times, not just the latest state. pulse appends them, one per change, to a
+sibling of the record, `~/.claude/pulse/sessions/<sessionId>.events.jsonl` (a sibling keeps the record small): one JSON
+object a line, each `{ v: 1, at, type, ... }`, `at` an ISO time. Types are in `types/index.d.ts` (`PulseEvent`).
 
 | Event | Fields | Feeds |
 |---|---|---|
-| `question.asked` / `question.answered` | at, question | time spent waiting on you |
-| `turn.start` / `turn.end` | at, usage snapshot | spend over time, burn rate |
-| `agent.start` / `agent.end` | at, agent id, type or tier, model, outcome (`done`, `STUCK`, `NEEDS-USER`), cost if known | orc and agent insight |
-| `pr.opened` / `pr.merged` | at, url | delivery |
-| `compact` | at, context % before | context health |
+| `question.asked` / `question.answered` | `question`. Asked when the board's question first shows as open; answered by the person's next prompt (typed or a button). A question taken off the board with no prompt has no `answered` | time spent waiting on you |
+| `turn.start` / `turn.end` | `usage` as the record has it, less `at` (`contextPercent`, `costUsd`, `since`, …); `turn.end` also `reason` and `durationMs` | spend over time, burn rate |
+| `agent.start` / `agent.end` | `id`, `agentType`, `model`; a workflow agent's `runId` and `index`; start: `description`, `parentId`; end: `outcome` (`done`, `STUCK`, `NEEDS-USER` from the report's last such line, `failed` on an error or refusal, `aborted`), `costUsd` where the engine credits one (not a workflow's agents), `durationMs` | orc and agent insight |
+| `pr.opened` / `pr.merged` | `url`. Opened when a `gh pr create` call, the chat's or an agent's, prints it; merged when `gh` first says merged of a PR it had said was open (asked at most once a minute, at turn ends) | delivery |
+| `compact` | `trigger` (`manual`, `auto`, `plugin`), `contextPercent` before it, `tokensBefore` and `tokensAfter` where the engine gives them; the main conversation's only, from the engine's `session.compact` hook | context health |
+
+- **Only what pulse saw.** An agent started before pulse loaded or reloaded has no `agent.end`; a loop pulse never saw
+  start (the engine's own forks) has none at all; a PR opened any way but `gh pr create` has no `pr.opened`.
+- **Same place, same rules as the record:** a file only its owner can read, never in a hosted session, nowhere
+  without a home folder. Stricter than the record, a chat id that is not plain letters, digits, `_` and `-` gets no
+  events file.
+- **Never blocks a turn.** Writes are never waited for. The engine has no append, so each write reads and rewrites
+  the file; events told while one is under way go out together in the next.
+- **Retention:** when a write would take the file past about 1 MB, it keeps its newest half, cut at a line, so a file
+  holds roughly the last 500 KB to 1 MB of a chat's history. Nothing else prunes it; deleting it is safe. recon keeps
+  whatever longer history it wants itself.
+- One plain write, as the record's: a reader can meet the file part written, and skips a line that does not parse.
 
 ## Chat switcher (pulse only; proposed, feasibility being checked)
 
@@ -171,6 +191,6 @@ record or a thin one. recon keeps its transcript reading for those, and only for
 
 ## Open questions
 
-- Events in the record, or in a sibling `.events.jsonl` file? (A sibling keeps the record small.)
-- How long records and events are kept, and who prunes them.
-- Whether pulse can see per-subagent cost, or recon must keep reading the subagent transcripts for it.
+- How long records are kept, and who prunes them. (Events keep themselves to about 1 MB each; see above.)
+- Per-subagent cost: pulse 0.11.0 puts the engine's figure on `agent.end` (`costUsd`) where it has one, but not for a
+  workflow's agents, and only for agents pulse saw start. Whether recon can drop its subagent transcript reading.

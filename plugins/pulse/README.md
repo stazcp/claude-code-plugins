@@ -575,6 +575,17 @@ looking once the pane is hidden.
   workflow runs running with the agents they started and how many were
   seen to finish and fail, and the runs running or ended in the last five
   minutes (5 at most). Absent while the chat has no agent and no run.
+- `sections` (pulse 0.11.0 on) is what the pane shows, as generic sections a
+  reader draws without knowing them: `{ id, title, text?, rows?, at }`, each
+  row `{ sym, name, fact, url? }` with a board's symbols. `summary` is the
+  board's summary, `board` its queue rows then its step rows (its title as
+  `text`), and `trees` the worktrees the chat and its agents work in, one row
+  each with its branch, changed files and commits ahead. The swarm stays its
+  own field, `agents`. A section is there only while it has something to
+  say, and `at` is when its content last changed. Pulse looks again about
+  every 5 seconds whether or not the pane is open (the worktrees when the
+  agents out or their folders changed, or a turn has ended since), and
+  rewrites the record only when a section would say something new.
 - `pane`: how this chat's pane stands, `full` or `compact` while it is on
   screen, `closed` otherwise (gone, hidden behind another pane, or gone with
   a `/clear`). Written the moment it changes; `closed` once the chat ends or
@@ -601,7 +612,7 @@ start, a turn start or a turn end waits for git and the write, some tens of
 milliseconds in an ordinary repository, and never for the network.
 
 `board.sessionId`, `name`, `boardPath`, `usage` (`usage.since` and
-`usage.at` in 0.9.0), `auto.turnStartedAt`,
+`usage.at` in 0.9.0), `agents` (0.10.0), `sections` (0.11.0), `auto.turnStartedAt`,
 `auto.endedAt` and the `working` value of `auto.turn` were added after the
 first `v: 1` records. They are
 additions: a reader of the older shape still reads these.
@@ -621,6 +632,33 @@ before.
   is safe.
 - **Records stay on your machine.** They name your folders, branches and PRs.
   Nothing here sends them anywhere, and they are outside every repository.
+
+## The events
+
+From 0.11.0, beside each record, `~/.claude/pulse/sessions/<session id>.events.jsonl`
+holds the chat's history: one JSON object a line, `{ v: 1, at, type, ... }`,
+appended as each thing happens, for a reader such as recon that wants facts
+with times rather than the latest state.
+
+| `type` | Also carries |
+|---|---|
+| `question.asked`, `question.answered` | `question`: asked when the board's question first shows, answered by your next prompt (typed, or a button) |
+| `turn.start`, `turn.end` | `usage` as the record has it, less `at`; `turn.end` also `reason` and `durationMs` |
+| `agent.start`, `agent.end` | `id`, `agentType`, `model`, and for a workflow's agent `runId` and `index`; `agent.start` also `description` and `parentId`; `agent.end` also `outcome` (`done`, `STUCK`, `NEEDS-USER` from the report's last such line, `failed`, `aborted`), `costUsd` where Claude Code credits one, and `durationMs` |
+| `pr.opened`, `pr.merged` | `url`: opened when a `gh pr create` call (the chat's or an agent's) prints it; merged when `gh` first says merged of a PR it had said was open |
+| `compact` | `trigger` (`manual`, `auto`, `plugin`) and `contextPercent` before it, with `tokensBefore` and `tokensAfter` where Claude Code gives them |
+
+- **Only what pulse saw.** An agent started before pulse loaded, or before a
+  reload of it, has no `agent.end`; a loop pulse never saw start (Claude
+  Code's own forks) has none at all. A PR opened any way but `gh pr create`
+  has no `pr.opened`.
+- **Kept to about a megabyte.** When a write would take the file past 1 MB,
+  it keeps its newest half, cut at a line. Nothing else removes it, and
+  deleting it is safe.
+- **Never in the way.** A write is never waited for, so no turn is held by
+  it. It goes where the record goes, under the same rules: a file only you
+  can read, never in a hosted session. Like the record, it is one plain
+  write, so a reader skips a line that does not parse.
 
 ## Install
 

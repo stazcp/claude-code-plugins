@@ -10,6 +10,8 @@ export const CWD = '/work/lumen-wt'
 export const GIT_DIR = '/work/lumen/.git/worktrees/lumen-wt'
 export const SESSION = 's-0001'
 export const FILE = `${HOME}/.claude/pulse/sessions/${SESSION}.json`
+/** This chat's events, one JSON object a line, beside its record. */
+export const EVENTS = `${HOME}/.claude/pulse/sessions/${SESSION}.events.jsonl`
 /** Where pulse keeps this chat's board outside a git repository. */
 export const LOOSE = `${HOME}/.claude/pulse/boards/${SESSION}.json`
 /** The sandbox's `$TMPDIR`, where pulse 0.6.0 keeps a chat's board; not this mod's own. */
@@ -163,6 +165,10 @@ export type World = {
   mtimes?: Record<string, number>
   /** What the next Workflow call answers as its result. */
   workflow?: Record<string, unknown>
+  /** What the next Bash call that is not a pulse call prints: `gh pr create`'s URL, say. */
+  stdout?: string
+  /** How long a write of an events file takes, on the test's clock. */
+  eventsMs?: number
 }
 
 /**
@@ -184,6 +190,12 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.state', (_, e) => ({ status: e.status }) as never)
   on('session.measure', (_, e) => ({ changed: e.changed }))
+  // A compaction, as the engine reports one it made.
+  on('session.compact', () => ({
+    messages: [{ role: 'user', text: 'summary', toolUses: [] }] as never,
+    tokensBefore: 150_000,
+    tokensAfter: 20_000,
+  }))
   // Every prompt a plugin submitted, as the session would take it.
   const prompts: { text: string; origin: unknown }[] = []
   let promptedAt = -1
@@ -371,6 +383,13 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
       }
     }
 
+    const stdout = !isPulse && e.tool === 'Bash' ? world.stdout : undefined
+    if (stdout !== undefined) {
+      world.stdout = undefined
+
+      return { result: { stdout, stderr: '' } } as never
+    }
+
     return { result: {} } as never
   })
   // A folder's files as the writes made them; their times untold unless the
@@ -386,8 +405,9 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
         isLink: false,
       })) as never,
   }))
-  on('fs.write', (_, e) => {
+  on('fs.write', async (_, e) => {
     if (world.isReadOnly === true) return { deny: 'EROFS' }
+    if (e.path.endsWith('.events.jsonl') && (world.eventsMs ?? 0) > 0) await clock.sleep(world.eventsMs ?? 0)
     writes.set(e.path, e.text)
 
     return { value: undefined }
@@ -454,6 +474,12 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     /** Every path the mod has read, in order. */
     reads: () => [...read],
     asked: (program: string) => asked.filter(argv => argv[0] === program).length,
+    /** A chat's events as written, one object a line; none before the first. */
+    events: (sessionId = SESSION) =>
+      (writes.get(EVENTS.replace(SESSION, sessionId)) ?? '')
+        .split('\n')
+        .filter(line => line !== '')
+        .map(line => JSON.parse(line) as Record<string, unknown>),
     /** A chat's record as last written, or undefined when nothing wrote it. */
     pulse: (sessionId = SESSION) => {
       const text = writes.get(FILE.replace(SESSION, sessionId))

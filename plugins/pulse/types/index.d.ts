@@ -116,7 +116,68 @@ export type PulseRecord = {
    * all-chats view and recon read of a chat's swarm. Absent while it has none.
    */
   agents?: Swarm
+  /**
+   * What the pane shows, as generic sections a reader can draw without knowing
+   * them, from pulse 0.11.0: `summary`, `board` and `trees`, each only while it
+   * has something to say. The swarm stays its own field, `agents`.
+   */
+  sections?: Section[]
 }
+
+/** One row of a section: the same shape and symbols as a board's (`✔ ▶ ✖ ◆ ·`). */
+export type SectionRow = { sym: string; name: string; fact: string; url?: string }
+
+/**
+ * One section of the record. `at` is when its content last changed, as an ISO
+ * time: pulse looks again about every 5 seconds, and a look that finds the
+ * same content leaves `at`, and the record, as they were.
+ */
+export type Section = { id: string; title: string; text?: string; rows?: SectionRow[]; at: string }
+
+/**
+ * One line of `~/.claude/pulse/sessions/<session id>.events.jsonl`, from pulse
+ * 0.11.0: a fact with its time, appended as it happens. `at` is an ISO time.
+ */
+export type PulseEvent = { v: 1; at: string } & (
+  | { type: 'question.asked' | 'question.answered'; question: string }
+  | { type: 'turn.start'; usage?: Usage }
+  | { type: 'turn.end'; reason: 'answer' | 'aborted' | 'refusal' | 'error'; durationMs?: number; usage?: Usage }
+  | {
+      type: 'agent.start'
+      id: string
+      /** The agent type it was spawned as (`orc:tier-strong`, `Explore`). */
+      agentType: string
+      description?: string
+      model?: string
+      /** The agent that spawned it; absent when the main conversation did. */
+      parentId?: string
+      /** A workflow run's agent: the run, and its place in it. */
+      runId?: string
+      index?: number
+    }
+  | {
+      type: 'agent.end'
+      id: string
+      agentType: string
+      model?: string
+      /** How its run ended: its report's last `STUCK:` or `NEEDS-USER:` line, else `done`; `failed` on an error or refusal. */
+      outcome: 'done' | 'STUCK' | 'NEEDS-USER' | 'failed' | 'aborted'
+      /** What `/cost` credits it with, in US dollars; absent where the engine does not say (a workflow's agents). */
+      costUsd?: number
+      durationMs?: number
+      runId?: string
+      index?: number
+    }
+  | { type: 'pr.opened' | 'pr.merged'; url: string }
+  | {
+      type: 'compact'
+      /** The context fill before it, a whole percentage. */
+      contextPercent?: number
+      trigger: 'manual' | 'auto' | 'plugin'
+      tokensBefore?: number
+      tokensAfter?: number
+    }
+)
 
 /**
  * A chat's swarm, counted. Agents are the subagents and teammates the engine
@@ -178,7 +239,7 @@ export type Agent = {
 export type Agents = { sessionId: string; at: number; rows: Agent[] }
 
 /** One worktree the chat or its agents work in. */
-export type Worktree = { top: string; branch?: string; dirty: number }
+export type Worktree = { top: string; branch?: string; dirty: number; ahead?: number }
 
 /** The worktrees of this chat: its own root first, then its agents'. */
 export type Worktrees = { sessionId: string; rows: Worktree[] }
