@@ -161,6 +161,8 @@ export type World = {
   agent?: string
   /** Each file's last-written time, by path, as a listing tells it; absent ones are untold (0). */
   mtimes?: Record<string, number>
+  /** What the next Workflow call answers as its result. */
+  workflow?: Record<string, unknown>
 }
 
 /**
@@ -268,6 +270,14 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     }
   })
   on('session.root', () => ({ value: CWD }))
+  // The settings hooks' Stop and SubagentStop, with no settings hook beneath.
+  on('classic.Stop', () => ({}))
+  on('classic.SubagentStop', () => ({}))
+  // An agent started: a workflow's is `wa-<its place in the run>`, any other `sa-1`.
+  on('agent.spawn', (_, e) => ({
+    model: 'claude-test',
+    agentId: e.workflow === undefined ? 'sa-1' : `wa-${e.workflow.agentIndex}`,
+  }))
   // The main conversation's own pulse call, writing `text` as this chat's board.
   const says = async (text: string | undefined) => {
     // Outside git, the file under the home folder.
@@ -337,6 +347,7 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
   // A tool call: the pulse skill's, carrying its heredoc, writes `world.next`;
   // a subagent's other call writes `world.sneak`.
   on('tool.call', async (_, e) => {
+    if (e.tool === 'Workflow') return { result: world.workflow ?? {} } as never
     const command = (e as { command?: unknown }).command
     const isPulse = typeof command === 'string' && /<<-?\s*['"]?PULSE\b/.test(command)
     const [callMs, tailMs] = [world.callMs, isPulse ? world.tailMs : undefined]

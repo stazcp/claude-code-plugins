@@ -1,6 +1,7 @@
 import type { Color } from 'claude-code'
 
-import type { Agent, Auto, Chat, Pr, PulseRecord, Step, Unit, Usage, Worktree } from '../types'
+import type { Agent, Auto, Chat, Pr, PulseRecord, Run, Runs, Step, Unit, Usage, Worktree } from '../types'
+import { isRecent } from './swarm'
 
 /** A run of text in one style; with `href`, a link where the site draws them. */
 export type Span = { text: string; color?: Color; isDim?: true; isBold?: true; href?: string }
@@ -303,14 +304,38 @@ const meterOf = (percent: number, color: Color | undefined): Span[] => {
   ]
 }
 
-/** A section's rule across the pane, its label at the left: `─ Queue ──────`. */
-const ruleOf = (label: string, width: number): Line => ({
-  spans: [
-    { text: `${RULE} `, color: 'subtle' },
-    { text: label, isDim: true, isBold: true },
-    { text: ` ${RULE.repeat(Math.max(0, width - sized(label) - 3))}`, color: 'subtle' },
-  ],
-})
+/**
+ * A section's rule across the pane, its label at the left: `─ Queue ──────`;
+ * with a `trail`, that at the right, `─ Agents ──── ▶5 ✔2 ✖1 ─`, where it fits.
+ */
+const ruleOf = (label: string, width: number, trail: readonly Span[] = []): Line => {
+  const rest = width - sized(label) - 3
+  const ruled = rest - spanned(trail) - 3
+  const isTrailed = trail.length > 0 && ruled >= 2
+
+  return {
+    spans: [
+      { text: `${RULE} `, color: 'subtle' },
+      { text: label, isDim: true, isBold: true },
+      { text: ` ${RULE.repeat(Math.max(0, isTrailed ? ruled : rest))}`, color: 'subtle' },
+      ...(isTrailed ? [{ text: ' ' }, ...trail, { text: ` ${RULE}`, color: 'subtle' as const }] : []),
+    ],
+  }
+}
+
+/**
+ * A line with `right` at the pane's right edge, as far from `left` as room
+ * allows; where both do not fit, `left` is cut to leave `right` whole, and
+ * where `right` alone does not, it goes.
+ */
+const flushed = (left: readonly Span[], right: readonly Span[], width: number): Span[] => {
+  const room = width - spanned(right)
+  if (left.length === 0) return room < 0 ? fit(right, width) : [{ text: ' '.repeat(room) }, ...right]
+  if (right.length === 0 || room < 8) return fit(left, width)
+  const shown = fit(left, room - 1)
+
+  return [...shown, { text: ' '.repeat(Math.max(1, room - spanned(shown))) }, ...right]
+}
 
 const agentsCount = (n: number) => `${n} agent${n === 1 ? '' : 's'}`
 
@@ -622,10 +647,14 @@ export type Pane = {
   answered?: Answered
   /** What became of the ask for a board `/cockpit` made, while there is none. */
   asking?: string
-  /** This chat's agents out, as last looked at. */
+  /** This chat's agents, out and finished, as last looked at. */
   agents?: readonly Agent[]
   /** When the agents were looked at, which their time out is counted to. */
   seenAt?: number
+  /** This chat's workflow runs, as their events told them. */
+  runs?: Runs
+  /** The time the runs' ages are counted to; `seenAt` where left out. */
+  now?: number
   /** The worktrees this chat and its agents work in, its own first. */
   worktrees?: readonly Worktree[]
 }
@@ -638,7 +667,7 @@ export type Pane = {
  */
 export const paneOf = (
   held: PulseRecord,
-  { width, isCompact, isShort, answered, asking, agents = [], seenAt = 0, worktrees = [] }: Pane,
+  { width, isCompact, isShort, answered, asking, agents = [], seenAt = 0, runs, now = seenAt, worktrees = [] }: Pane,
 ): Line[] => {
   const { board, auto } = held
   const blank: Line = { spans: [] }
@@ -658,10 +687,14 @@ export const paneOf = (
     ...(usage.length === 0 ? {} : { trail: usage }),
     ...(spanned(usageShort) < spanned(usage) ? { trailShort: usageShort } : {}),
   })
-  // Beside the transcript, whole, the agents out and the worktrees have
-  // sections of their own, and the summary its lines under the strip.
+  // Beside the transcript, whole, the agents, the workflow runs and the
+  // worktrees have sections of their own, and the summary its lines under the
+  // strip. Each section is capped, so a swarm never pushes the board's own
+  // sections off the pane.
   const isWhole = !isCompact && !isShort
   const out = isWhole ? agentsLines(agents, seenAt, width) : []
+  const flows = isWhole ? runsLines(runs?.rows ?? [], runs?.earlier ?? 0, now, width) : []
+  const flowing = (runs?.rows ?? []).filter(run => run.status === 'running').length
   // A pane is not told whether a turn is running. Its facts are segments of
   // a strip, which wraps between them. The agents out are counted in it
   // unless a section lists them.
@@ -675,7 +708,8 @@ export const paneOf = (
   // The chat's own worktree alone says nothing the strip does not.
   const trees = isWhole && worktrees.length > 1 ? treesLines(worktrees, width) : []
   const sections = [
-    ...(out.length === 0 ? [] : [ruleOf(`Agents (${agents.length} out)`, width), ...out]),
+    ...out,
+    ...(flows.length === 0 ? [] : [ruleOf('Workflows', width), ...flows]),
     ...(trees.length === 0 ? [] : [ruleOf('Worktrees', width), ...trees]),
   ]
   const summary = isWhole && board?.summary !== undefined ? summaryLines(board.summary, width) : []
@@ -705,7 +739,8 @@ export const paneOf = (
             head,
             ...(counts.length === 0 ? [] : [counts]),
             ...(age === undefined ? [] : [[{ text: age, isDim: true as const }]]),
-            ...(agents.length === 0 ? [] : [[{ text: agentsCount(agents.length), isDim: true as const }]]),
+            ...(outOf(agents).length === 0 ? [] : [[{ text: agentsCount(outOf(agents).length), isDim: true as const }]]),
+            ...(flowing === 0 ? [] : [[{ text: `wf ${flowing}`, isDim: true as const }]]),
           ],
           { text: GAP },
         ),
@@ -815,43 +850,240 @@ export const toolOf = (tool: string, input: Record<string, unknown>) => {
 const AGENT_SYMS: Record<string, Span> = {
   running: { text: '▶', color: 'claude' },
   waiting: { text: '◆', color: 'warning' },
+  failed: { text: '✖', color: 'error' },
+  completed: { text: '✔', color: 'success' },
+}
+// An agent in one of these is out; `idle` and the ended ones are not.
+const OUT: readonly string[] = ['pending', 'running', 'waiting']
+// Up to this many agents out, each has a row of its own; past it they are
+// grouped by type, a line to a type, at most `GROUPS` of them.
+const AGENT_ROWS = 3
+const GROUPS = 3
+// The most agents in trouble (failed, or waiting on the person) with rows of
+// their own beside the groups, or beside the agents out.
+const PROBLEMS = 2
+// The most workflow runs with a line each, and failed agents named under them.
+const RUN_ROWS = 3
+const RUN_FAILURES = 2
+
+const outOf = (agents: readonly Agent[]) => agents.filter(agent => OUT.includes(agent.status))
+
+/** The agents counted by how they stand, as the Agents rule's right end says: `▶5 ◆1 ✔2 ✖1`. */
+const tallyOf = (agents: readonly Agent[]): Span[] =>
+  joined(
+    (
+      [
+        ['▶', agents.filter(agent => agent.status === 'running' || agent.status === 'pending').length],
+        ['◆', agents.filter(agent => agent.status === 'waiting').length],
+        ['✔', agents.filter(agent => agent.status === 'completed').length],
+        ['✖', agents.filter(agent => agent.status === 'failed').length],
+      ] as const
+    ).flatMap(([sym, n]) => (n > 0 ? [[{ ...colored(sym), text: `${sym}${n}` }]] : [])),
+    { text: ' ' },
+  )
+
+/**
+ * Agents, a row each: how it stands, its type, how long it has been out,
+ * what it is doing and the tool it last called.
+ *   ▶ tier-max  4m  Review the parser         Bash git diff
+ */
+const agentRows = (shown: readonly Agent[], seenAt: number, width: number): Line[] => {
+  const types = widest(shown.map(agent => typeOf(agent.type)), TYPED)
+  const ages = shown.map(agent => (agent.startTime > 0 ? spanOf(seenAt - agent.startTime) : ''))
+  const aged = widest(ages, 4)
+  const tools = shown.map(agent => flat(agent.tool ?? ''))
+  const hasTools = tools.some(tool => tool !== '')
+  const room = width - 2 - types - GAP.length - (aged > 0 ? aged + GAP.length : 0) - (hasTools ? GAP.length : 0)
+  const [whats, tooled] = shared(
+    shown.map(agent => flat(agent.what)),
+    tools,
+    width,
+    room,
+  )
+
+  return shown.map((agent, i) => ({
+    spans: [
+      { ...(AGENT_SYMS[agent.status] ?? { text: '·' }), text: `${AGENT_SYMS[agent.status]?.text ?? '·'} ` },
+      { text: pad(cut(typeOf(agent.type), types), types), isBold: true as const },
+      ...(aged > 0 ? [{ text: `${GAP}${pad(ages[i] ?? '', aged)}`, isDim: true as const }] : []),
+      { text: `${GAP}${hasTools ? pad(cut(flat(agent.what), whats), whats) : cut(flat(agent.what), Math.max(4, room))}` },
+      ...(hasTools ? [{ text: `${GAP}${cut(tools[i] ?? '', tooled)}`, isDim: true as const }] : []),
+    ],
+  }))
 }
 
 /**
- * The agents out, a row each: how it stands, its type, how long it has been
- * out, what it is doing and the tool it last called.
- *   ▶ tier-max  4m  Review the parser         Bash git diff
+ * The Agents section: its rule, counted at the right, then the agents out a
+ * row each while there are at most `AGENT_ROWS`, and the failed ones under
+ * them. Past that, the agents out (nested ones too: an agent's own
+ * subagents are listed as any other) fold into a line per type, the most
+ * out first, each with how many of its type finished and failed,
+ *   ▶ tier-fast ×40 · ✔58 ✖2
+ * and only the agents in trouble (waiting on the person, then failed) keep
+ * a row, at most `PROBLEMS`. Nothing while none is out and none failed.
  */
-const agentsLines = (agents: readonly Agent[], seenAt: number, width: number): Line[] =>
-  capped(
-    agents.map(agent => ({ ...agent, sym: agent.status })),
-    false,
-    shown => {
-      const types = widest(shown.map(agent => typeOf(agent.type)), TYPED)
-      const ages = shown.map(agent => (agent.startTime > 0 ? spanOf(seenAt - agent.startTime) : ''))
-      const aged = widest(ages, 4)
-      const tools = shown.map(agent => flat(agent.tool ?? ''))
-      const hasTools = tools.some(tool => tool !== '')
-      const room =
-        width - 2 - types - GAP.length - (aged > 0 ? aged + GAP.length : 0) - (hasTools ? GAP.length : 0)
-      const [whats, tooled] = shared(
-        shown.map(agent => flat(agent.what)),
-        tools,
-        width,
-        room,
-      )
+const agentsLines = (agents: readonly Agent[], seenAt: number, width: number): Line[] => {
+  const out = outOf(agents)
+  const failed = agents.filter(agent => agent.status === 'failed')
+  if (out.length === 0 && failed.length === 0) return []
+  const rule = ruleOf('Agents', width, tallyOf(agents))
+  const more = (n: number, what: string): Line[] =>
+    n > 0 ? [{ spans: fit([{ text: `+${n} more ${what}`, isDim: true as const }], width) }] : []
+  if (out.length <= AGENT_ROWS) {
+    return [
+      rule,
+      ...agentRows([...out, ...failed.slice(0, PROBLEMS)], seenAt, width),
+      ...more(failed.length - PROBLEMS, 'failed'),
+    ]
+  }
+  const groups = [...new Set(out.map(agent => typeOf(agent.type)))]
+    .map(type => {
+      const all = agents.filter(agent => typeOf(agent.type) === type)
 
-      return shown.map((agent, i) => ({
-        spans: [
-          { ...(AGENT_SYMS[agent.status] ?? { text: '·' }), text: `${AGENT_SYMS[agent.status]?.text ?? '·'} ` },
-          { text: pad(cut(typeOf(agent.type), types), types), isBold: true as const },
-          ...(aged > 0 ? [{ text: `${GAP}${pad(ages[i] ?? '', aged)}`, isDim: true as const }] : []),
-          { text: `${GAP}${hasTools ? pad(cut(flat(agent.what), whats), whats) : cut(flat(agent.what), Math.max(4, room))}` },
-          ...(hasTools ? [{ text: `${GAP}${cut(tools[i] ?? '', tooled)}`, isDim: true as const }] : []),
+      return {
+        type,
+        out: all.filter(agent => OUT.includes(agent.status)).length,
+        done: all.filter(agent => agent.status === 'completed').length,
+        failed: all.filter(agent => agent.status === 'failed').length,
+      }
+    })
+    .sort((a, b) => b.out - a.out || (a.type < b.type ? -1 : 1))
+  // A last group that would only be a `+1 more` line is drawn instead.
+  const listed = groups.length === GROUPS + 1 ? groups : groups.slice(0, GROUPS)
+  const typed = widest(listed.map(group => group.type), TYPED)
+  const rest = groups.slice(listed.length)
+  const problems = [...out.filter(agent => agent.status === 'waiting'), ...failed]
+
+  return [
+    rule,
+    ...listed.map(group => ({
+      spans: fit(
+        [
+          { ...colored('▶'), text: '▶ ' },
+          { text: pad(cut(group.type, typed), typed), isBold: true as const },
+          { text: `${GAP}×${group.out}` },
+          ...(group.done + group.failed === 0 ? [] : [{ text: DOT, isDim: true as const }]),
+          ...joined(
+            [
+              ...(group.done === 0 ? [] : [[{ ...colored('✔'), text: `✔${group.done}` }]]),
+              ...(group.failed === 0 ? [] : [[{ ...colored('✖'), text: `✖${group.failed}` }]]),
+            ],
+            { text: ' ' },
+          ),
         ],
-      }))
-    },
+        width,
+      ),
+    })),
+    ...(rest.length === 0
+      ? []
+      : [
+          {
+            spans: fit(
+              [{ text: `+${rest.reduce((n, group) => n + group.out, 0)} more out, of ${rest.length} more types`, isDim: true }],
+              width,
+            ),
+          },
+        ]),
+    ...agentRows(problems.slice(0, PROBLEMS), seenAt, width),
+  ]
+}
+
+const RUN_SYMS: Record<Run['status'], Span> = {
+  running: { text: '▶', color: 'claude' },
+  completed: { text: '✔', color: 'success' },
+  failed: { text: '✖', color: 'error' },
+  killed: { text: '·' },
+}
+const RUN_ENDS: Record<Run['status'], string> = { running: '', completed: 'done', failed: 'failed', killed: 'stopped' }
+
+/**
+ * What a run has to show for itself: the agents it started, then, while it
+ * runs, how many are done, once any agent's end has been seen (before that,
+ * or where the engine never says, `running`), and how many failed.
+ *   12 agents · 9 done · ✖2
+ */
+const runFacts = (run: Run): Span[] => {
+  const isRunning = run.status === 'running'
+  const started = run.agents === 0 ? (isRunning ? 'starting' : 'no agents') : agentsCount(run.agents)
+  const counted = run.done + run.failed > 0
+
+  return [
+    { text: started },
+    ...(isRunning && run.agents > 0
+      ? [{ text: DOT, isDim: true as const }, counted ? { text: `${run.done} done` } : { text: 'running', isDim: true as const }]
+      : []),
+    ...(run.failed > 0 ? [{ text: DOT, isDim: true as const }, { ...colored('✖'), text: `✖${run.failed}` }] : []),
+  ]
+}
+
+/**
+ * The Workflows section's lines under its rule: the runs running, the newest
+ * first, then those ended in the last five minutes, a line each, at most
+ * `RUN_ROWS`; under a run, the agents of it seen to fail, at most
+ * `RUN_FAILURES` in all; and a line at the right for the rest.
+ *   ▶ review-changes   12 agents · 9 done            4m
+ *       ✖ agent 37  failed                        1m ago
+ *   ✔ eval-sweep       8 agents             done 2m ago
+ *                                  +3 earlier runs
+ * Nothing while no run is running or ended lately.
+ */
+const runsLines = (runs: readonly Run[], earlier: number, now: number, width: number): Line[] => {
+  const recent = runs.filter(run => isRecent(run, now))
+  if (recent.length === 0) return []
+  const running = recent.filter(run => run.status === 'running').sort((a, b) => b.startedAt - a.startedAt)
+  const done = recent.filter(run => run.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  const shown = [...running, ...done].slice(0, RUN_ROWS)
+  const named = widest(shown.map(run => flat(run.name)), FOLDER)
+  const failures = shown
+    .flatMap(run => run.failures.map(failure => ({ run, ...failure })))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, RUN_FAILURES)
+  const hidden = running.length - shown.filter(run => run.status === 'running').length
+  const older = earlier + runs.filter(run => !isRecent(run, now)).length + done.filter(run => !shown.includes(run)).length
+  const ago = (at: number) => `${spanOf(now - at)} ago`
+  const fold = joined(
+    [
+      ...(hidden > 0 ? [[{ text: `+${hidden} more running`, isDim: true as const }]] : []),
+      ...(older > 0 ? [[{ text: `+${older} earlier ${older === 1 ? 'run' : 'runs'}`, isDim: true as const }]] : []),
+    ],
+    { text: DOT, isDim: true },
   )
+
+  return [
+    ...shown.flatMap(run => {
+      const sym = RUN_SYMS[run.status]
+      const age =
+        run.status === 'running'
+          ? spanOf(now - run.startedAt)
+          : `${RUN_ENDS[run.status]} ${ago(run.endedAt ?? now)}`
+
+      return [
+        {
+          spans: flushed(
+            [
+              { ...sym, text: `${sym.text} ` },
+              { text: pad(cut(flat(run.name), named), named), isBold: true as const },
+              { text: GAP },
+              ...runFacts(run),
+            ],
+            [{ text: age, isDim: true }],
+            width,
+          ),
+        },
+        ...failures
+          .filter(failure => failure.run === run)
+          .map(failure => ({
+            spans: flushed(
+              [{ text: '    ' }, { ...colored('✖'), text: '✖ ' }, { text: `agent ${failure.index}` }, { text: `${GAP}failed`, isDim: true as const }],
+              [{ text: ago(failure.at), isDim: true }],
+              width,
+            ),
+          })),
+      ]
+    }),
+    ...(fold.length === 0 ? [] : [{ spans: flushed([], fold, width) }]),
+  ]
+}
 
 /**
  * The worktrees, a row each: its folder, its branch, and its changed files.
@@ -902,7 +1134,11 @@ export const chatOf = (raw: unknown): Chat | undefined => {
   const asked = (board?.needsYou ?? undefined) as { question?: unknown } | undefined
   const title = flat(isText(name) ? name : isText(board?.title) ? board.title : '')
   const percent = ((record.usage ?? {}) as { contextPercent?: unknown }).contextPercent
-  const agentsOut = Number.isInteger(auto.agentsOut) && (auto.agentsOut as number) > 0 ? (auto.agentsOut as number) : 0
+  const count = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : 0)
+  const agentsOut = count(auto.agentsOut)
+  // Its swarm, from pulse 0.10.0 on; an older record's has none.
+  const swarm = (typeof record.agents === 'object' && record.agents !== null ? record.agents : {}) as Record<string, unknown>
+  const workflows = count(swarm.workflows)
 
   return {
     sessionId,
@@ -913,6 +1149,9 @@ export const chatOf = (raw: unknown): Chat | undefined => {
     ...(isText(asked?.question) && asked.question.trim() !== '' ? { question: asked.question } : {}),
     ...(typeof percent === 'number' && Number.isFinite(percent) ? { contextPercent: Math.round(percent) } : {}),
     agentsOut,
+    ...(workflows === 0
+      ? {}
+      : { workflows, workflowAgents: count(swarm.workflowAgents), workflowFailed: count(swarm.workflowFailed) }),
     lastTurnAt,
     lastAt: Math.max(at(updatedAt), at(auto.lastTurnAt), at(auto.turnStartedAt)),
   }
@@ -932,18 +1171,46 @@ export const sortChats = (chats: readonly Chat[]): Chat[] =>
 const chatSym = (chat: Chat): Span =>
   chat.question !== undefined
     ? colored('◆')
-    : chat.turn === 'working' || chat.agentsOut > 0
+    : chat.turn === 'working' || chat.agentsOut > 0 || (chat.workflows ?? 0) > 0
       ? colored('▶')
       : chat.turn === 'idle'
         ? colored('·')
         : colored('✖')
 
 /**
+ * A chat's swarm on one line: its agents out, then its workflow runs
+ * running and the agents they started, `▶2 · wf 2 (112 agents)`, with the
+ * agents seen to fail, `wf 1 (40 agents, ✖2)`. None while it has neither.
+ */
+const swarmSpans = (chat: Chat): Span[] => {
+  const workflows = chat.workflows ?? 0
+  const failed = chat.workflowFailed ?? 0
+
+  return joined(
+    [
+      ...(chat.agentsOut > 0 ? [[{ ...colored('▶'), text: `▶${chat.agentsOut}` }]] : []),
+      ...(workflows > 0
+        ? [
+            [
+              { text: `wf ${workflows} (${agentsCount(chat.workflowAgents ?? 0)}` },
+              ...(failed > 0 ? [{ text: ', ' }, { ...colored('✖'), text: `✖${failed}` }] : []),
+              { text: ')' },
+            ],
+          ]
+        : []),
+    ],
+    { text: DOT, isDim: true },
+  )
+}
+
+/**
  * Every chat, a row each, this one marked `›`: how it stands, its product
  * and title (a link to its page in recon), its symbols counted, then its
- * question, else its agents out, else how long it has been quiet, and its
- * context fill last, so a narrow row loses the fill before the question.
+ * question, else its swarm (agents out and workflow runs), else how long it
+ * has been quiet, and its context fill last, so a narrow row loses the fill
+ * before the question.
  *   › ◆ lumen  Search rework  ✔3 ▶1  needs you: Fix locale here or later?  ctx 42%
+ *     ▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)
  *     · shop  CSV export  ✔4  idle 2h  ctx 12%
  */
 export const chatsOf = (
@@ -961,11 +1228,12 @@ export const chatsOf = (
     const percent = chat.contextPercent
     const age = Date.parse(chat.lastTurnAt)
     const quiet = `${chat.turn === 'idle' ? 'idle' : `last turn ${chat.turn}`}${Number.isNaN(age) ? '' : ` ${spanOf(now - age)}`}`
+    const swarm = swarmSpans(chat)
     const tail: Span[] =
       chat.question !== undefined
         ? [{ text: 'needs you: ', color: 'warning', isBold: true }, { text: flat(chat.question) }]
-        : chat.agentsOut > 0
-          ? [{ text: `${agentsCount(chat.agentsOut)} out` }]
+        : swarm.length > 0
+          ? swarm
           : chat.turn === 'working'
             ? [{ text: 'working', color: 'claude' }]
             : [{ text: quiet, isDim: true }]

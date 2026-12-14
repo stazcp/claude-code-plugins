@@ -129,10 +129,16 @@ with what the chat has going on around it:
  ◆ lumen  Search rework        ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 Reworking search: the parser is in review and the locale fix waits on you.
-─ Agents (3 out) ────────────────────────────────────────────────────────────
+─ Agents ─────────────────────────────────────────────────────── ▶2 ◆1 ✔4 ─
 ▶ tier-max         4m   Review the parser        Bash git diff --stat
 ▶ tier-fast        1m   Find the locale code     Grep toLocale
 ◆ general-purpose  30s  Write tests for filters
+─ Workflows ─────────────────────────────────────────────────────────────────
+▶ review-changes   12 agents · 9 done                                      4m
+▶ migrate-imports  100 agents · 61 done · ✖2                              11m
+    ✖ agent 37  failed                                                 1m ago
+✔ eval-sweep       8 agents                                       done 2m ago
+                                                              +3 earlier runs
 ─ Worktrees ─────────────────────────────────────────────────────────────────
 lumen-wt      feat/search   2 changed
 lumen-parser  agent/parser  1 changed
@@ -157,25 +163,50 @@ Top to bottom: the product and title on a band of their own, tinted with
 your theme's fill for your prompts so it reads in light and dark, with the
 context fill and cost at its right, where nothing else moves them, then the
 pane's `r`, `a` and `m` controls; then a strip of what code read for free; then
-the board's summary, in at most two lines; then the agents out and the
-worktrees (below); then the queue and the steps as pulse printed them, each
+the board's summary, in at most two lines; then the agents, the workflow
+runs and the worktrees (below); then the queue and the steps as pulse printed them, each
 under a labelled rule; and the question, framed in the warning colour with
 its answers. A part with nothing to show is left out: no summary on a board
-from before pulse 0.8.0, no agents section with none out, and no worktrees
+from before pulse 0.8.0, no agents section with none out or failed, no
+workflows section with no run running or ended in the last five minutes, and no worktrees
 section while there is only one worktree, almost always the chat's own,
 which the strip already describes.
 
-**Agents.** One row for each of the chat's subagents that is pending (`·`),
-running (`▶`) or waiting (`◆`): its type without its plugin (`tier-max` for
+**Agents.** The chat's subagents and teammates as the engine lists them,
+nested ones (an agent's own subagents) included, counted at the right of
+the rule by how they stand: `▶` pending or running, `◆` waiting on you, `✔`
+completed and `✖` failed, for as long as the engine keeps a finished one
+listed. Up to three out, each has a row: pending (`·`), running (`▶`) or
+waiting (`◆`), its type without its plugin (`tier-max` for
 `orc:tier-max`), its latest progress summary or else the task it was given,
 how long it has been out, and the tool it last called, short (`Bash` and a
-command's first words, `Read` and a file's name, `Grep` and its pattern). An
-agent leaves the list once it is done. While the whole board is on screen,
+command's first words, `Read` and a file's name, `Grep` and its pattern); a
+failed one (`✖`) has a row under them too, two at most. A completed agent
+has no row. Past three out, a swarm folds: a line per type, the most out
+first (`▶ tier-fast  ×40 · ✔58 ✖2`, with how many of that type finished and
+failed), three at most and a `+N more out` line for the rest, and only the
+agents in trouble, waiting on you and then failed, keep a row, two at most.
+While the whole board is on screen,
 the pane looks at the agents every 3 seconds and reads a running agent's
 newest few messages for its latest tool at most once every 5 seconds; it
 hears no tool call for this, so a web fetch's move to the background and a
 tool's live output are left as they were. With the section up, the strip
 no longer counts the agents out.
+
+**Workflows.** The workflow runs this chat started, which the engine lists
+nowhere: the mod counts them from the Workflow call, each of its agents'
+spawns and turn ends, and the session's background work at each turn's end
+(or the run's own notice, which also says it failed or was stopped). A line
+per run, its name, the agents its script started, how many are done (shown
+once any agent's end has been seen; until then, or on an engine that never
+says, `N agents · running` until the run ends) and how many failed (`✖2`),
+and how long it has run, or how long ago it ended. An agent seen to fail
+gets a row under its run, by its place in the run, two at most. A run that
+ended stays for five minutes, then folds into `+N earlier runs`. Running
+runs come first, the newest first, and three runs at most have a line;
+more running ones are counted as `+N more running`. The mod only knows of
+runs started while it ran. Each section is capped like this, so a swarm
+never pushes the board's own queue and steps off the pane.
 
 **Worktrees.** The chat's own project root, then each agent's folder, one
 row per worktree (two agents in one worktree are one row): the folder's
@@ -217,7 +248,8 @@ Needs you: Fix locale here or later?
 
 There the parts follow one another with no rule or frame, so no row is
 spent on them. Minimized, it is the head on its band with the symbols
-counted, the agents out (`3 agents`, while any are) and the context fill and
+counted, the agents out (`3 agents`, while any are), the workflow runs
+running (`wf 2`, while any are) and the context fill and
 cost, the row to look at first, and the question:
 
 ```
@@ -238,17 +270,19 @@ back:
 ─ Chats (4) ─────────────────────────────────────────────────────────────────
 › ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?  ctx 42%
   ◆ shop  Billing retries  ✔1 ✖1  needs you: Retry failed charges nightly?  ctx 81%
-  ▶ docs  2 agents out  ctx 30%
+  ▶ docs  ▶2 · wf 2 (112 agents)  ctx 30%
   · shop  CSV export  ✔1 ·1  idle 3h  ctx 12%
 ```
 
 It reads the records in `~/.claude/pulse/sessions/`: every chat active in
 the last 7 days that has not ended, sorted as recon sorts them (the chats
 that need you first, then the latest active, then by id). Each row is how
-the chat stands (`◆` needs you, `▶` working or with agents out, `✖` its last
+the chat stands (`◆` needs you, `▶` working or with agents or workflow runs out, `✖` its last
 turn failed, `·` quiet), its product and title (its name, else its board's
-title), its board's symbols counted, then its question, else its agents out,
-else how long it has been quiet, and its context fill last, so a narrow row
+title), its board's symbols counted, then its question, else its swarm (its
+agents out, `▶2`, and its workflow runs running with the agents they
+started, `wf 2 (112 agents)`, and how many failed, from its record's
+`agents`), else how long it has been quiet, and its context fill last, so a narrow row
 cuts the fill before the question. `›` marks this chat.
 The title links to the chat's page in recon, a board app that reads these
 records, at `http://127.0.0.1:4747/#/s/<id>`; the link carries no sign-in,
@@ -446,6 +480,12 @@ looking once the pane is hidden.
   "usage": {
     "contextPercent": 42, "contextTokens": 84000, "contextWindow": 200000, "costUsd": 1.874,
     "since": "2026-01-01T09:30:00.000Z", "at": "2026-01-01T12:00:00.000Z"
+  },
+  "agents": {
+    "out": 3, "waiting": 1, "done": 4, "failed": 0,
+    "types": [{ "type": "tier-max", "out": 1, "done": 2, "failed": 0 }],
+    "workflows": 1, "workflowAgents": 12, "workflowDone": 9, "workflowFailed": 0,
+    "runs": [{ "name": "review-changes", "status": "running", "agents": 12, "done": 9, "failed": 0, "startedAt": "2026-01-01T11:56:00.000Z" }]
   }
 }
 ```
@@ -529,6 +569,12 @@ looking once the pane is hidden.
   turn start and turn end and whenever Claude Code measures the context or
   the cost moving. Each figure is left out while Claude Code has none, and
   the block with all of them.
+- `agents` (pulse 0.10.0 on) counts the chat's swarm, for the all-chats
+  view and recon: its subagents and teammates out, waiting, completed and
+  failed as the engine still lists them, the same by type (10 at most), its
+  workflow runs running with the agents they started and how many were
+  seen to finish and fail, and the runs running or ended in the last five
+  minutes (5 at most). Absent while the chat has no agent and no run.
 - `pane`: how this chat's pane stands, `full` or `compact` while it is on
   screen, `closed` otherwise (gone, hidden behind another pane, or gone with
   a `/clear`). Written the moment it changes; `closed` once the chat ends or

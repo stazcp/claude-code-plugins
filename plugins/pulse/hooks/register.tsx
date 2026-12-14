@@ -12,6 +12,7 @@ import type {
   Pr,
   PrCache,
   PulseRecord,
+  Runs,
   Step,
   Unit,
   Usage,
@@ -21,6 +22,8 @@ import type {
 } from '../types'
 import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, sortChats, toolOf } from './lines'
 import type { Answered, Line, Span } from './lines'
+import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
+import type { Task } from './swarm'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
 const GH_TTL_MS = 60_000
@@ -40,6 +43,12 @@ const NO_PR = /no pull requests found/i
 const UNCOUNTED = new Set(['SKIPPED', 'NEUTRAL'])
 // An agent in one of these is still out; `idle` and the ended ones are not.
 const OUT = new Set(['pending', 'running', 'waiting'])
+// An agent in one of these is listed for the pane: out, or finished, which
+// is counted. One stopped (`killed`) or a teammate between turns (`idle`) is not.
+const LISTED = new Set([...OUT, 'completed', 'failed'])
+// How long after a workflow run changes its chat's record is written again:
+// a swarm of spawns writes it once in that time, not once a spawn.
+const SWARM_MS = 2_000
 // The pulse skill's own command, as the engine names it whether `/pulse` or
 // `/pulse:pulse` was typed. The engine refuses this mod `/pulse` (the skill
 // holds it), so it hooks the skill's run instead: a pane flag is answered
@@ -185,7 +194,13 @@ const foreign = atom(
 // What the open pane lists beside the board: this chat's agents out, the
 // worktrees it and they work in, and, in the all-chats view, every chat.
 const agentsNow = atom({ plugin: 'pulse', key: 'agents' } as const, null as Agents | null, {
-  shape: 'agents-1',
+  shape: 'agents-2',
+})
+// This chat's workflow runs, as their events told them: no engine call lists
+// them, so they are kept from the Workflow call, each agent's spawn and turn
+// end, and the session's list of background work at each Stop.
+const runs = atom({ plugin: 'pulse', key: 'workflows' } as const, null as Runs | null, {
+  shape: 'workflows-1',
 })
 const trees = atom({ plugin: 'pulse', key: 'worktrees' } as const, null as Worktrees | null, {
   shape: 'worktrees-1',
@@ -804,6 +819,11 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
   ])
   // A bare repository has no folder above its git directory: it is the name.
   const root = common === undefined ? cwd : common.replace(/\/\.git\/?$/, '')
+  const swarm = swarmOf(
+    agentsOf(agents, []),
+    runsOf(await read($, runs).catch(() => null), sessionId),
+    at,
+  )
 
   const pulse: PulseRecord = {
     v: 1,
@@ -834,6 +854,7 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
     ...(board === undefined ? {} : { board }),
     ...(printed === undefined ? {} : { boardPath: printed }),
     ...(usage === undefined ? {} : { usage }),
+    ...(swarm === undefined ? {} : { agents: swarm }),
   }
 
   // The chat may have ended while git was read: its record is then no longer
@@ -977,11 +998,14 @@ const latestTool = async ($: EngineInterface, agentId: string) => {
   return undefined
 }
 
-/** The agents out of those the engine lists, each keeping the tool it was last seen calling. */
+/**
+ * The agents out or finished of those the engine lists, each keeping the
+ * tool it was last seen calling.
+ */
 const agentsOf = (listed: readonly AgentInfo[], was: readonly Agent[]): Agent[] =>
   listed.flatMap(one => {
     const { id, status, type, label, description, startTime, cwd } = one as Partial<AgentInfo>
-    if (!isText(id) || !isText(status) || !OUT.has(status)) return []
+    if (!isText(id) || !isText(status) || !LISTED.has(status)) return []
     const tool = was.find(row => row.id === id)?.tool
     const what = isText(label) && label.trim() !== '' ? label : isText(description) ? description : ''
 
@@ -999,9 +1023,10 @@ const agentsOf = (listed: readonly AgentInfo[], was: readonly Agent[]): Agent[] 
   })
 
 /**
- * Looks at this chat's agents out: one gone (completed, failed, killed,
- * idle) leaves the list. While the whole board is on screen, a running
- * agent's latest tool is looked for too, at most once every `TOOL_MS`.
+ * Looks at this chat's agents: one out, or finished (completed or failed)
+ * and still listed by the engine; one stopped or idle leaves the list. While
+ * the whole board is on screen, a running agent's latest tool is looked for
+ * too, at most once every `TOOL_MS`.
  */
 const sweep = async ($: EngineInterface) => {
   const [sessionId, listed, at, shown, which, was] = await Promise.all([
@@ -1117,6 +1142,69 @@ const readChats = async ($: EngineInterface) => {
   await update($, chats, () => ({ at: now, rows }))
 }
 
+/**
+ * Moves the runs' clock on while any is in view (running, or ended in the
+ * last five minutes, and just past that so it folds away), so the pane
+ * counts their ages and folds the ended ones.
+ */
+const tickRuns = async ($: EngineInterface, sessionId: string) => {
+  const [was, at] = await Promise.all([read($, runs), $.clock.now()])
+  if (was?.sessionId !== sessionId || !was.rows.some(run => isRecent(run, was.at))) return
+  await update($, runs, held => (held?.sessionId === sessionId ? { ...held, at } : held))
+  // A run that has just folded away leaves the record's recent runs too,
+  // though no turn may come to write it.
+  if (was.rows.some(run => isRecent(run, was.at) && !isRecent(run, at))) {
+    void queued($, undefined, sessionId).catch(() => undefined)
+  }
+}
+
+// True while a record write for a change to the runs is on its way.
+let isSwarmQueued = false
+
+/**
+ * Changes this chat's runs, as an event of the run tells it. A change is
+ * drawn at once, and written to the record within `SWARM_MS`, once for all
+ * the changes in that time.
+ */
+const changeRuns = async ($: EngineInterface, change: (was: Runs, at: number) => Runs) => {
+  const [sessionId, at, held] = await Promise.all([$.session.id(), $.clock.now(), read($, runs)])
+  if (sessionId === ended) return
+  // Most events are of no run (any subagent's turn end): nothing is written for them.
+  const now = runsOf(held, sessionId)
+  if (change(now, at) === now) return
+  let isChanged = false
+  let isEnded = false
+  await update($, runs, was => {
+    const before = runsOf(was, sessionId)
+    const after = change(before, at)
+    isChanged = after !== before
+    isEnded = after.rows.some(run => run.endedAt === at && !before.rows.includes(run))
+
+    return isChanged ? after : was
+  })
+  // A run that ended here leaves the record's recent runs five minutes on,
+  // pane up or not, and whether or not a turn comes to write it.
+  if (isEnded) $.clock.after(RECENT_MS + SWARM_MS, () => void queued($, undefined, sessionId).catch(() => undefined))
+  if (!isChanged || isSwarmQueued) return
+  isSwarmQueued = true
+  // Whichever chat is in this process by then: a /clear or a resume in the
+  // meantime has its own runs, and they are the ones to write.
+  $.clock.after(SWARM_MS, () => {
+    isSwarmQueued = false
+    void queued($).catch(() => undefined)
+  })
+}
+
+/**
+ * The session's background work in flight, as a Stop or SubagentStop hook
+ * hears it: a run no longer listed has ended. An engine that gives no list
+ * says nothing, and the runs stand.
+ */
+const stopped = async ($: EngineInterface, tasks: unknown) => {
+  if (!Array.isArray(tasks)) return
+  await changeRuns($, (was, at) => stillOut(was, at, tasks as Task[])).catch(() => undefined)
+}
+
 // The looks for the open pane, one after another, so an older one's slower
 // read never lands over a newer one's.
 let surveying: Promise<void> = Promise.resolve()
@@ -1136,9 +1224,12 @@ const survey = ($: EngineInterface, isFresh = false) => {
 
 const look = async ($: EngineInterface, isFresh: boolean) => {
   if ((await read($, view)) === 'closed') return
-  const { sessionId, rows } = await sweep($)
+  const { sessionId, rows: listed } = await sweep($)
+  await tickRuns($, sessionId).catch(() => undefined)
   const [shown, which] = await Promise.all([read($, view), read($, panel)])
   if (shown !== 'full') return
+  // Only the agents out work in a worktree worth listing.
+  const rows = listed.filter(row => OUT.has(row.status))
   const key = [sessionId, ...rows.map(row => `${row.id}\n${row.cwd ?? ''}`).sort()].join('\n')
   if (isFresh || key !== treesFor) {
     treesFor = key
@@ -1688,6 +1779,13 @@ export const register: Register = (on, options) => {
     // Below the floor the cockpit is off: the event goes on untouched.
     if (await isOffNow($)) return next(e)
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
+    // A background task's notification: a workflow run of this chat's may
+    // have ended, and says how.
+    if ((e.origin as { kind?: unknown } | undefined)?.kind === 'task-notification' && typeof e.text === 'string') {
+      for (const { taskId, status } of noticesOf(e.text)) {
+        await changeRuns($, (was, at) => runEnded(was, at, taskId, status)).catch(() => undefined)
+      }
+    }
     if (isPerson && !isPaneCommand(e.command)) {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
@@ -1796,6 +1894,86 @@ export const register: Register = (on, options) => {
     return done
   })
 
+  // A workflow run starting. The Workflow call answers at once, with the
+  // background task the run is (which its end names) and its run id (which
+  // its agents' spawns carry). Passes the call on unchanged. Only Workflow is
+  // heard here: the call returns at once, so hearing it holds nothing back.
+  on('tool.call', { tool: ['Workflow'] }, async ($, e, next) => {
+    if (await isOffNow($)) return next(e)
+    const done = await next(e)
+    try {
+      const { result, isError } = (done ?? {}) as { result?: unknown; isError?: unknown }
+      const { status, taskId, runId, workflowName, error } = (result ?? {}) as Record<string, unknown>
+      const asked = (e as { name?: unknown }).name
+      // A run elsewhere (`remote_launched`) has no agents here to count.
+      if (isError !== true && status === 'async_launched' && isText(taskId) && taskId !== '' && error === undefined) {
+        const name = isText(workflowName) && workflowName.trim() !== '' ? workflowName : isText(asked) ? asked : undefined
+        await changeRuns($, (was, at) =>
+          launched(was, at, {
+            taskId,
+            ...(isText(runId) ? { runId } : {}),
+            ...(isText(e.tool_use_id) ? { toolUseId: e.tool_use_id } : {}),
+            ...(name === undefined ? {} : { name }),
+          }),
+        )
+      }
+    } catch {
+      // A run this could not read is not drawn; the call stands.
+    }
+
+    return done
+  })
+
+  // These events are newer than some engines this mod runs on: an engine
+  // that refuses them leaves the runs to what the Workflow call and the
+  // turn ends tell, and the rest of the mod as it was.
+  try {
+    // A workflow run's script starting an agent: its run has one more out,
+    // and that agent's turn end (`turn.complete`) says whether it finished.
+    // The engine lists no workflow agent, so this is the only count of them.
+    on('agent.spawn', async ($, e, next) => {
+      const { workflow } = e
+      if (workflow === undefined || (await isOffNow($))) return next(e)
+      const done = await next(e)
+      try {
+        const { deny, agentId } = (done ?? {}) as { deny?: unknown; agentId?: unknown }
+        if (deny === undefined) {
+          await changeRuns($, (was, at) =>
+            spawned(was, at, {
+              runId: workflow.runId,
+              toolUseId: e.tool_use_id,
+              index: workflow.agentIndex,
+              ...(isText(agentId) ? { agentId } : {}),
+            }),
+          )
+        }
+      } catch {
+        // Not counted; the spawn stands.
+      }
+
+      return done
+    })
+
+    // The session's background work in flight, as each Stop and SubagentStop
+    // hears it (`stopped`).
+    on('classic.Stop', async ($, e, next) => {
+      // Read before the hooks beneath run: the list is of the moment the
+      // event was raised, and a run launched while they run is not on it.
+      if (!(await isOffNow($))) await stopped($, e.background_tasks)
+
+      return next(e)
+    }).catch(($, e, next) => next(e))
+    on('classic.SubagentStop', async ($, e, next) => {
+      // Read before the hooks beneath run: the list is of the moment the
+      // event was raised, and a run launched while they run is not on it.
+      if (!(await isOffNow($))) await stopped($, e.background_tasks)
+
+      return next(e)
+    }).catch(($, e, next) => next(e))
+  } catch {
+    // No such event here.
+  }
+
   // The engine says the session has nothing running: no main turn is either,
   // so a turn end this mod missed holds nothing back.
   on('session.state', async ($, e, next) => {
@@ -1853,7 +2031,13 @@ export const register: Register = (on, options) => {
     // Below the floor the cockpit is off: the event goes on untouched.
     if (await isOffNow($)) return next(e)
     const done = await next(e)
-    if (e.agentId !== undefined) return done
+    if (e.agentId !== undefined) {
+      const { agentId, reason } = e
+      // One of a workflow run's agents: done, or failed.
+      await changeRuns($, (was, at) => agentEnded(was, at, agentId, reason)).catch(() => undefined)
+
+      return done
+    }
     await update($, isWorking, () => false)
     await update($, refreshing, () => null)
     // Why a press sent nothing was about the turn that just ended.
@@ -1915,7 +2099,7 @@ export const register: Register = (on, options) => {
     const was = (await read($, answered)) ?? undefined
     const note = (await read($, asking)) ?? undefined
     const width = Math.max(NARROW, e.props.bodyColumns)
-    const [sessionId, which, out, worktrees, listed, isTurn, inFlight] = await Promise.all([
+    const [sessionId, which, out, worktrees, listed, isTurn, inFlight, flows] = await Promise.all([
       $.session.id(),
       read($, panel),
       read($, agentsNow),
@@ -1923,12 +2107,14 @@ export const register: Register = (on, options) => {
       read($, chats),
       read($, isWorking),
       read($, refreshing),
+      read($, runs),
     ])
     // The refresh works between turns only: greyed while one runs, or while
     // a press's prompt is on its way in.
     const isRefreshOff = isTurn || inFlight !== null
     // Only this chat's own agents and worktrees, never a chat's before a /clear.
     const agents = out?.sessionId === sessionId ? out : undefined
+    const ran = flows?.sessionId === sessionId ? flows : undefined
     const isShort = e.props.placement === 'inline'
     const isAll = which === 'all' && !isCompact && held !== null
     const lines: Line[] =
@@ -1945,6 +2131,7 @@ export const register: Register = (on, options) => {
                 ...(was === undefined ? {} : { answered: was }),
                 ...(note === undefined ? {} : { asking: note }),
                 ...(agents === undefined ? {} : { agents: agents.rows, seenAt: agents.at }),
+                ...(ran === undefined ? {} : { runs: ran, now: Math.max(ran.at, agents?.at ?? 0) }),
                 ...(worktrees?.sessionId === sessionId ? { worktrees: worktrees.rows } : {}),
               })
     // The question the buttons are drawn for: a press checks it is still the board's.
