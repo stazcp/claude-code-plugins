@@ -21,13 +21,13 @@
 # The list of plugins is read from this checkout; the plugins themselves come
 # from the marketplace, which is refreshed first if you already have it.
 # SKILLZ_MARKETPLACE overrides where a marketplace you do not have yet is added
-# from (default stazcp/skillz on GitHub); point it at a checkout to install
+# from (default stazcp/claude-code-plugins on GitHub); point it at a checkout to install
 # from disk.
 #
 # Exit: 0 all installed, 1 an install failed, 2 usage or setup error.
 set -euo pipefail
 
-SOURCE="${SKILLZ_MARKETPLACE:-stazcp/skillz}"
+SOURCE="${SKILLZ_MARKETPLACE:-stazcp/claude-code-plugins}"
 WITH_MODS=0
 DRY=0
 

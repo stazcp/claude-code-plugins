@@ -625,7 +625,7 @@ before.
 ## Install
 
 ```
-/plugin marketplace add stazcp/skillz
+/plugin marketplace add stazcp/claude-code-plugins
 /plugin install pulse@staz
 ```
 

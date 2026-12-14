@@ -1,6 +1,6 @@
-# Staz's skillz
+# Staz's Claude Code plugins
 
-[![leak-check](https://github.com/stazcp/skillz/actions/workflows/leak-check.yml/badge.svg?branch=main)](https://github.com/stazcp/skillz/actions/workflows/leak-check.yml)
+[![leak-check](https://github.com/stazcp/claude-code-plugins/actions/workflows/leak-check.yml/badge.svg?branch=main)](https://github.com/stazcp/claude-code-plugins/actions/workflows/leak-check.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **A stack that augments your harness with superpowers.**
@@ -36,7 +36,7 @@ With orc and orc-ledger installed, the prompt shows what is out right now:
 ## Install
 
 ```
-/plugin marketplace add stazcp/skillz
+/plugin marketplace add stazcp/claude-code-plugins
 /plugin install orc@staz
 /plugin install brain@staz
 /plugin install dream@staz
