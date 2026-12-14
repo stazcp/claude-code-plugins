@@ -9,7 +9,7 @@ const ASKING = {
   needsYou: { question: 'Ship filters behind a flag?', answers: ['Yes, behind a flag', 'no'] },
 }
 const BUTTONS = '[1: Yes, behind a flag]  [2: no]'
-const AS_PERSON = { kind: 'plugin', name: 'pulse-live', asUser: true }
+const AS_PERSON = { kind: 'plugin', name: 'cockpit', asUser: true }
 
 /** The pane's last lines: the question and what stands under it; none when it asks nothing. */
 const asked = async ($: Parameters<typeof paneOn>[0]) => {
@@ -64,7 +64,7 @@ test('two presses at once send one answer', async ($, on) => {
   expect(prompts).toHaveLength(1)
 })
 
-test('/pulse-live answer takes an offered answer by its number or its words, and nothing else', async ($, on) => {
+test('/cockpit answer takes an offered answer by its number or its words, and nothing else', async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
   const offers = 'Not an answer the board offers. It offers: 1: Yes, behind a flag, 2: no.'
@@ -73,7 +73,7 @@ test('/pulse-live answer takes an offered answer by its number or its words, and
   for (const said of ['3', '0', 'yes', 'maybe later', 'no thanks', '-1']) {
     expect(await command($, `answer ${said}`)).toBe(offers)
   }
-  expect(await command($, 'answer')).toBe('Usage: /pulse-live, or /pulse-live answer <number or answer>')
+  expect(await command($, 'answer')).toBe('Usage: /cockpit, or /cockpit answer <number or answer>')
   expect(prompts).toEqual([])
 
   // By its words, in any case; the board's own spelling is what is sent. A
@@ -358,9 +358,9 @@ test('the row says how to answer when there is room for it', async ($, on) => {
   await $.turn.complete(TURN)
   const row = '◆ lumen  Search rework  ✔3 ▶1 ✖1 ·1  needs you: Ship filters behind a flag?'
 
-  expect(await rowOn($, { bodyColumns: 98 })).toBe(`${row}  /pulse-live to answer`)
+  expect(await rowOn($, { bodyColumns: 95 })).toBe(`${row}  /cockpit to answer`)
   // One cell short, the question is not cut to make room for it.
-  expect(await rowOn($, { bodyColumns: 97 })).toBe(row)
+  expect(await rowOn($, { bodyColumns: 94 })).toBe(row)
 
   // Once answered, the row asks nothing.
   const { clock } = made

@@ -7,7 +7,7 @@ import { REPO, START, TURN, host } from './host'
 // person's own prompt, between turns only. Invented names only: this
 // repository is public.
 
-const REFRESH = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'pulse-live', asUser: true } }
+const REFRESH = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'cockpit', asUser: true } }
 const ASKING = 'Asking for a board…'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
 const MISSED =
@@ -201,7 +201,7 @@ test('an answer and a refresh pressed together send one prompt, and nothing is q
   expect(prompts).toEqual([REFRESH])
 })
 
-test("a refresh does nothing while /pulse-live's own ask for a board is out", async ($, on) => {
+test("a refresh does nothing while /cockpit's own ask for a board is out", async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: undefined })
   await $.session.start(START)
   await clock.settle()

@@ -2,6 +2,7 @@
   "name": "staz",
   "owner": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
   "metadata": { "description": "Staz's Claude Code skills and agents." },
+  "renames": { "pulse-live": "cockpit" },
   "plugins": [
     {
       "name": "orc",
@@ -49,9 +50,9 @@
       "description": "A compact markdown status board in the terminal for multi-step work: what is done, running, blocked, and the one thing that needs you. Replaces long prose progress reports."
     },
     {
-      "name": "pulse-live",
-      "source": "./plugins/pulse-live",
-      "description": "A live row for pulse: one row above the prompt, current at every turn end, with the board pulse last wrote (its question only while still open: never a subagent's, another chat's or an answered one) or the branch, PR checks and agents out, then the context fill and estimated cost; /pulse-live shows the board in a pane (asking for one when there is none; opened on its own in an orc session) with its question's answers as buttons, the board's summary, the agents out and what each last called, the worktrees in use, every live chat on `a`, and a refresh on `r` that asks for the board again between turns; one record per chat is kept on disk for a board app. Optional; acts only on your own press; needs Claude Code 2.1.332 or later."
+      "name": "cockpit",
+      "source": "./plugins/cockpit",
+      "description": "Cockpit (pulse-live before 0.8.0), a live row and pane for pulse: one row above the prompt, current at every turn end, with the board pulse last wrote (its question only while still open: never a subagent's, another chat's or an answered one) or the branch, PR checks and agents out, then the context fill and estimated cost; /cockpit shows the board in a pane (asking for one when there is none; opened on its own in an orc session) with its question's answers as buttons, the board's summary, the agents out and what each last called, the worktrees in use, every live chat on `a`, and a refresh on `r` that asks for the board again between turns; one record per chat is kept on disk for a board app. Optional; acts only on your own press; needs Claude Code 2.1.332 or later."
     },
     {
       "name": "verify",

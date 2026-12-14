@@ -178,7 +178,7 @@ PULSE
   you leave it alone. It writes a new file and moves it into place, so a
   link left where the board goes is replaced, never followed.
 - **Run it as it is.** Its first line of output, `pulse-board: <path>`, is
-  where it wrote, and the pulse-live mod reads the board from there: the
+  where it wrote, and the cockpit mod reads the board from there: the
   mod's own temporary folder is not the sandbox's. Keep the command whole,
   and never echo that line yourself.
 - **Only the main conversation writes it.** A subagent shares the chat's id,
@@ -193,7 +193,7 @@ PULSE
 ## When the board has a pane
 
 After the `pulse-board:` line, the command prints `pane` when the file was
-written and this chat's pulse pane is on screen (the pulse-live mod's record for the chat says its pane is
+written and this chat's pulse pane is on screen (the cockpit mod's record for the chat says its pane is
 up, whole or minimized, and the chat has not ended). The pane then shows the
 whole board, so the chat gets one line in its place, whether the board was
 asked for or printed on your own:

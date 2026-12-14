@@ -5,7 +5,7 @@
 #
 # Without a flag it installs the plain plugins (skills and agents), which work
 # on any recent Claude Code. --with-mods also installs the mods: plugins that
-# run a hooks module inside Claude Code (today, orc-ledger and pulse-live). Mods
+# run a hooks module inside Claude Code (today, orc-ledger and cockpit). Mods
 # are optional, early access, and each needs the Claude Code version its
 # plugin.json states under engines; one this Claude Code is too old for is left
 # out, with a note.

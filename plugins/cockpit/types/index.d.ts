@@ -78,7 +78,7 @@ export type PulseRecord = {
   updatedAt: string
   auto: Auto
   /**
-   * How the pulse-live pane stands for this chat: `full` or `compact` while it
+   * How the cockpit pane stands for this chat: `full` or `compact` while it
    * is on screen, `closed` otherwise, and once the chat or the mod has ended.
    */
   pane?: View
@@ -161,7 +161,7 @@ export type PrCache = Record<string, { at: number; pr: Pr | null }>
 
 declare module 'claude-code' {
   interface PluginState {
-    'pulse-live': {
+    cockpit: {
       prCache: Shaped<PrCache>
       /** This chat's record as last written, which the row and the pane draw. */
       record: Shaped<PulseRecord | null>
@@ -171,7 +171,7 @@ declare module 'claude-code' {
       isWorking: boolean
       /** The answer sent for the board's question, or why a press sent none. */
       answered: Shaped<{ key: string; sent?: string; note?: string } | null>
-      /** What became of the ask for a board `/pulse-live` made, while the chat has none. */
+      /** What became of the ask for a board `/cockpit` made, while the chat has none. */
       asking: string | null
       /**
        * The chat whose pane this mod has opened on its own, or whose pane the
