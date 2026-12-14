@@ -76,7 +76,7 @@ hides it. Beside the transcript, where there is room, it is the whole board,
 with what the chat has going on around it:
 
 ```
- ◆ lumen  Search rework              ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: all  m: −
+ ◆ lumen  Search rework        ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 Reworking search: the parser is in review and the locale fix waits on you.
 ─ Agents (3 out) ────────────────────────────────────────────────────────────
@@ -106,7 +106,7 @@ lumen-parser  agent/parser  1 changed
 Top to bottom: the product and title on a band of their own, tinted with
 your theme's fill for your prompts so it reads in light and dark, with the
 context fill and cost at its right, where nothing else moves them, then the
-pane's `a` and `m` controls; then a strip of what code read for free; then
+pane's `r`, `a` and `m` controls; then a strip of what code read for free; then
 the board's summary, in at most two lines; then the agents out and the
 worktrees (below); then the queue and the steps as pulse printed them, each
 under a labelled rule; and the question, framed in the warning colour with
@@ -151,7 +151,7 @@ running one) and the two after it, with a count of the rest. That keeps it
 to about a dozen lines:
 
 ```
- ◆ lumen  Search rework              ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: all  m: −
+ ◆ lumen  Search rework        ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 ◆ Search   needs you  #12
 · Filters  queued     #13
@@ -208,7 +208,7 @@ shown and every 3 seconds while it is up, each record again only when its
 file has changed, and none over 1 MB. Minimized, the pane shows this chat's board.
 
 Narrow panes keep working down to 40 columns: lines are cut at the edge, the
-band's controls shorten to `a: all` (`a: back` in this view) and `m: −`,
+band's controls shorten to `r: ↻`, `a: all` (`a: back` in this view) and `m: −`,
 and the meter gives way to
 the figure before the controls do.
 
@@ -216,6 +216,30 @@ Claude Code decides where a pane sits: beside the transcript on a fullscreen
 terminal of 110 columns or more, above the prompt otherwise, where it gets a
 third of the screen. Its close mark hides it too. How it stands (whole,
 minimized, hidden) is kept for the session.
+
+### Refreshing the board
+
+`r` (the band's `r: refresh`, `r: ↻` where room is short; a key the pane
+hears while it has the focus, or a click) asks the model for the board again.
+It sends `Show the pulse board.` as your own prompt, the same words
+`/pulse-live` sends to ask for a first board, so the pulse skill prints a
+fresh one. It is there with no board yet too, where the pane then says a
+board is asked for and, at the turn's end, whether one came.
+
+It works between turns only. While a turn runs (a permission prompt waiting
+on you in the middle of one included), and from a press until its prompt is
+in, it is greyed out, and pressing it does nothing: nothing is queued for
+later. One press sends one prompt, however
+fast the presses come: the first holds a mark that the rest find taken, and
+the mark is let go when its prompt is in or its turn ends, or at once if the
+session refused the prompt. An answer and a refresh pressed together send
+one of the two, never both, and a refresh does nothing while `/pulse-live`'s
+own ask for a board is out. It is not drawn minimized, in the all-chats view
+or as a widget.
+
+Being your prompt, a refresh closes the board's question on screen as any
+prompt of yours does; the board the model prints back asks it again if it is
+still open.
 
 ### Opened on its own in an orc session
 

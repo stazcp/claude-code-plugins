@@ -197,6 +197,8 @@ declare module 'claude-code' {
       chats: Shaped<Chats | null>
       /** Whether the pane shows this chat's board or every chat. */
       panel: Panel
+      /** The refresh press whose prompt is on its way in, by its number; none between. */
+      refreshing: number | null
     }
   }
 }

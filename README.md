@@ -343,7 +343,8 @@ follow, and while the pane is on screen pulse prints one line in the chat
 instead of the board. The whole pane is a command panel too: the board's
 summary, the agents out (type, task, time out and the tool each last
 called), the worktrees the chat and its agents work in, and on `a` a
-read-only row for every live chat of the last week. The same
+read-only row for every live chat of the last week; `r` asks the model for
+the board again, between turns only. The same
 record is kept per chat in `~/.claude/pulse/sessions/`, for a board app to
 read. It watches, and acts only on your own press or command; with
 orc-ledger installed too, each keeps its own row.

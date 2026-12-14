@@ -210,7 +210,8 @@ test('/pulse-live shows the whole board in a pane, minimizes it, then hides it',
       ['#12', PR.url],
       ['#12', BOARD.units[0]?.url],
     ])
-    expect(control).toBe('minimize')
+    // Sixty cells hold the head and not every control's whole label: all are short.
+    expect(control).toBe('−')
   }
   // While the pane is up it has all the row has, so the row is not drawn.
   expect(await rowOn($)).toBe('')
@@ -245,7 +246,7 @@ test('/pulse-live shows the whole board in a pane, minimizes it, then hides it',
   await command($)
   panes.clear()
   expect(await command($)).toBe('Pulse board shown. /pulse-live minimizes it.')
-  expect((await paneOn($)).control).toBe('minimize')
+  expect((await paneOn($, { bodyColumns: 100 })).control).toBe('minimize')
 
   // Behind another plugin's pane, a tab nobody sees, it is brought back.
   world.isBehind = true
@@ -272,7 +273,8 @@ test("the pane's own control minimizes and expands it", async ($, on) => {
   await $.turn.complete(TURN)
   await command($)
 
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // Wide enough for every control's whole label.
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 100 }, surface: 'terminal' })
   expect((await ui.find({ type: 'Button', key: 'size' }))?.props).toMatchObject({ label: 'minimize', hotkey: 'm' })
   await ui.press({ key: 'size' })
   expect((await ui.find({ type: 'Button', key: 'size' }))?.props.label).toBe('expand')

@@ -69,7 +69,7 @@ export const rowOn = async (
 }
 
 // The band's own controls, which are not read as part of a line.
-const CONTROLS = new Set(['size', 'all'])
+const CONTROLS = new Set(['size', 'all', 'refresh'])
 
 type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
 
@@ -81,6 +81,8 @@ const read = (node: unknown): string => {
   if (typeof node === 'string') return node
   const { type, props = {}, children = [] } = (node ?? {}) as Drawn
   if (type === 'Link') return String(props.label)
+  // The refresh greyed out is a text, not a button: a control all the same.
+  if (type === 'Box' && props.key === 'refresh') return ''
   if (type === 'Button') return CONTROLS.has(String(props.key)) ? '' : `[${String(props.hotkey)}: ${String(props.label)}]`
 
   return children.map(read).join(type === 'Box' ? '  ' : '')
@@ -113,6 +115,8 @@ export const paneOn = async (
   const links = await ui.findAll({ type: 'Link' })
   const control = await ui.find({ type: 'Button', key: 'size' })
   const all = await ui.find({ type: 'Button', key: 'all' })
+  const refresh = await ui.find({ type: 'Button', key: 'refresh' })
+  const greyed = await ui.find({ type: 'Box', key: 'refresh' })
   await ui.unmount()
 
   return {
@@ -120,6 +124,8 @@ export const paneOn = async (
     links: links.map(link => [link.text, link.props.href]),
     control: control?.props.label,
     all: all?.props.label,
+    /** The refresh as drawn: its label while it can be pressed, `off` while greyed out. */
+    refresh: refresh?.props.label ?? (greyed === undefined ? undefined : 'off'),
     band: boxes.find(box => box.props.backgroundColor !== undefined)?.props.backgroundColor,
     callout: boxes.find(box => box.props.borderStyle !== undefined)?.props.borderColor,
   }
