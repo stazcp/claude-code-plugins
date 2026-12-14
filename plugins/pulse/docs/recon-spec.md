@@ -5,7 +5,7 @@ Status: draft. This is the agreed direction; the details are open.
 **Naming:** from 0.9.0 the pane and its engine are part of the `pulse` plugin, next to the board skill. They were
 the cockpit plugin in 0.8.x (`/cockpit`) and pulse-live before that; `/cockpit` and `/pulse-live` stay as aliases for
 one release, and `/pulse --open`, `--min`, `--hide`, `--all` and `--answer` are the controls now. The pane itself is
-still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) and record fields do not change. pulse acts on
+still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`). pulse acts on
 one chat; recon observes all of them. The source of truth for current fields is `plugins/pulse/types/index.d.ts`.
 Anything marked **planned** does not exist yet.
 

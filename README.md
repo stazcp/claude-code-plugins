@@ -368,7 +368,7 @@ With only cockpit or pulse-live: the same, with `claude plugin install
 pulse@staz` in place of the update. Either takes cockpit and pulse-live off;
 if one is still listed, `claude plugin uninstall cockpit@staz` (or
 `pulse-live@staz`). Restart Claude Code after. The record, the board files
-and their fields are where and as they were.
+and their fields are where and as they were, with two fields added (`usage.at`, `usage.since`).
 
 ## bro
 
