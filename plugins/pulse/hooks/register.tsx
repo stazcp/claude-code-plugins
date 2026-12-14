@@ -1040,7 +1040,22 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
   // The sections, each keeping its time while its content is as last written.
   const [worktrees, before] = await Promise.all([read($, trees).catch(() => null), read($, kept).catch(() => null)])
   const held = before?.sessionId === sessionId ? before : undefined
-  const sections = sectionsOf(board, worktrees?.sessionId === sessionId ? worktrees.rows : [], now, held?.sections)
+  // A new process (a resume, a restart) has none kept: the record on disk
+  // knows when each section last changed.
+  const earlier =
+    held !== undefined
+      ? held.sections
+      : await $.fs
+          .read(file)
+          .then(text => {
+            const { sessionId: of, sections: was } = JSON.parse(text) as Partial<PulseRecord>
+
+            return of === sessionId && Array.isArray(was)
+              ? was.filter((one): one is Section => isText((one as Partial<Section> | null)?.id) && isText(one.at))
+              : undefined
+          })
+          .catch(() => undefined)
+  const sections = sectionsOf(board, worktrees?.sessionId === sessionId ? worktrees.rows : [], now, earlier)
 
   const pulse: PulseRecord = {
     v: 1,

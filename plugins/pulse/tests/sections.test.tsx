@@ -72,6 +72,29 @@ test('nothing changed, nothing is written; a section keeps the time its content 
   expect(pulse().updatedAt).toBe('2026-01-01T12:00:40.000Z')
 })
 
+test('a new process keeps the time of a section whose content has not changed', CLOSED, async ($, on) => {
+  const earlier = '2026-01-01T11:00:00.000Z'
+  const sections = [
+    {
+      id: 'board',
+      title: 'Board',
+      text: 'Search rework',
+      rows: [
+        { sym: '◆', name: 'Search', fact: 'needs you · #12', url: PR.url },
+        { sym: '·', name: 'Filters', fact: 'queued' },
+        { sym: '✔', name: 'tests', fact: '40 passing' },
+      ],
+      at: earlier,
+    },
+    { id: 'summary', title: 'Summary', text: 'Gone since', at: earlier },
+  ]
+  const record = JSON.stringify({ v: 1, sessionId: SESSION, auto: { turn: 'idle', agentsOut: 0, lastTurnAt: earlier }, sections })
+  // A resumed chat: the record on disk is all that knows the sections.
+  const { pulse } = host($, on, { ...REPO, record })
+  await $.session.start(START)
+  expect(pulse().sections).toEqual([{ ...sections[0], at: earlier }])
+})
+
 test('another chat in the process has sections of its own, never the last one’s', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, { ...REPO, board: JSON.stringify({ ...BOARD, summary: SUMMARY }) })
   await $.session.start(START)
