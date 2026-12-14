@@ -169,6 +169,8 @@ export type World = {
   stdout?: string
   /** How long a write of an events file takes, on the test's clock. */
   eventsMs?: number
+  /** How long the engine takes to list the agents, on the test's clock. */
+  listMs?: number
 }
 
 /**
@@ -261,7 +263,8 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
   }))
   on('session.version', () => ({ value: { version: world.engine ?? '2.1.341', base: world.engine ?? '2.1.341' } }))
   on('session.usage', () => (world.usage === undefined ? { deny: 'no such call' } : { value: world.usage }) as never)
-  on('agent.list', () => ({
+  on('agent.list', async () => ({
+    ...(world.listMs === undefined ? {} : await clock.sleep(world.listMs).then(() => ({}))),
     value: (world.agents ?? ['running', 'waiting', 'idle', 'completed']).map(agent =>
       typeof agent === 'string' ? { status: agent } : agent,
     ) as never,

@@ -153,6 +153,8 @@ const RECORD_BYTES = 1_000_000
 const SECTIONS_MS = 5_000
 // Past this many bytes a chat's events file keeps its newest half.
 const EVENTS_BYTES = 1_000_000
+// The most one `$.fs.read` answers: a file larger than this is read by its tail.
+const READ_MOST = 4 * 1024 * 1024
 // The most agents whose start is held, waiting for their end.
 const STARTED = 1_000
 // `gh pr create`, and the address of the PR it prints.
@@ -649,9 +651,12 @@ const sectionsOf = (
 /** An event as it is told, before its `v` and time are put on it. */
 type Told = PulseEvent extends infer E ? (E extends unknown ? Omit<E, 'v' | 'at'> : never) : never
 
-// Events told and not yet written, by their chat; one write at a time takes
-// all there are, so a burst (a workflow's agents) is one write.
-const told: { sessionId: string; at: number; line: string }[] = []
+// Events told, each in its place from the moment it is told, until written:
+// one whose body is still being read holds back those told after it, so the
+// file keeps the order things happened in. One write at a time takes every
+// ready one there is, so a burst (a workflow's agents) is one write.
+type Slot = { isReady: boolean; sessionId?: string; line?: string }
+const told: Slot[] = []
 let isTelling = false
 
 /**
@@ -660,25 +665,39 @@ let isTelling = false
  * once the time is taken; an event it answers none for is not told.
  */
 const tell = ($: EngineInterface, body: () => Promise<Told | undefined> | Told | undefined) => {
+  const slot: Slot = { isReady: false }
+  told.push(slot)
   void (async () => {
-    const [sessionId, at] = await Promise.all([$.session.id(), $.clock.now()])
-    const event = await body()
-    if (event === undefined) return
-    told.push({ sessionId, at, line: JSON.stringify({ v: 1, at: new Date(at).toISOString(), ...event }) })
-    if (isTelling) return
-    isTelling = true
     try {
-      while (told.length > 0) {
-        const batch = told.splice(0).sort((one, other) => one.at - other.at)
-        for (const of of new Set(batch.map(one => one.sessionId))) {
-          const lines = batch.filter(one => one.sessionId === of).map(one => one.line)
-          await append($, of, lines).catch(() => undefined)
-        }
+      const [sessionId, at] = await Promise.all([$.session.id(), $.clock.now()])
+      const event = await body()
+      if (event !== undefined) {
+        slot.sessionId = sessionId
+        slot.line = JSON.stringify({ v: 1, at: new Date(at).toISOString(), ...event })
       }
     } finally {
-      isTelling = false
+      slot.isReady = true
+      await flush($)
     }
   })().catch(() => undefined)
+}
+
+/** Writes every event that is ready, in the order told, up to the first still being read. */
+const flush = async ($: EngineInterface) => {
+  if (isTelling) return
+  isTelling = true
+  try {
+    while (told[0]?.isReady === true) {
+      const waiting = told.findIndex(slot => !slot.isReady)
+      const batch = told.splice(0, waiting === -1 ? told.length : waiting)
+      for (const of of new Set(batch.flatMap(slot => (slot.sessionId === undefined ? [] : [slot.sessionId])))) {
+        const lines = batch.flatMap(slot => (slot.sessionId === of && slot.line !== undefined ? [slot.line] : []))
+        await append($, of, lines).catch(() => undefined)
+      }
+    }
+  } finally {
+    isTelling = false
+  }
 }
 
 /** A text's length in UTF-8 bytes. */
@@ -724,8 +743,10 @@ const append = async ($: EngineInterface, sessionId: string, lines: readonly str
   const file = eventsOf(home, sessionId)
   const before = await $.fs.read(file).catch(async (error: unknown) => {
     if (/ENOENT/.test(String((error as { message?: unknown } | undefined)?.message ?? error))) return ''
-    // Too big to read whole (not of this mod's making): its newest part.
+    // Too big to read whole (not of this mod's making): its newest part. Any
+    // other failure writes nothing, so no history is lost to it.
     const { size } = await $.fs.stat(file)
+    if (size <= READ_MOST) throw error
     const tail = await $.fs.read(file, { offset: Math.max(0, size - EVENTS_BYTES / 2) })
 
     return tail.slice(tail.indexOf('\n') + 1)
@@ -2208,7 +2229,7 @@ export const register: Register = (on, options) => {
             started.delete(id)
           }
           const { description } = e
-          const parentId = (e as { agentId?: unknown }).agentId
+          const parentId = e.parentAgentId
           tell($, () => ({
             type: 'agent.start',
             id: agentId,

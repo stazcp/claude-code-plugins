@@ -102,6 +102,32 @@ test('an agent has its start and its end: type, model, outcome and cost', CLOSED
   ])
 })
 
+test('an agent another agent spawned names its parent', CLOSED, async ($, on) => {
+  const { clock, events } = host($, on, REPO)
+  await $.session.start(START)
+  await $.agent.spawn({ ...(SPAWN as object), parentAgentId: 'sa-0' } as never)
+  await clock.settle()
+  expect(events().find(one => one.type === 'agent.start')?.parentId).toBe('sa-0')
+})
+
+test('events are written in the order they happened, whatever each waits on', CLOSED, async ($, on) => {
+  const { clock, events, world } = host($, on, { ...REPO, usage: USAGE })
+  await $.session.start(START)
+  await $.agent.spawn(SPAWN)
+  // The agent's end waits on a slow agent list; the turn's start, told after it, waits on nothing.
+  world.listMs = 1_000
+  await $.turn.complete({ ...TURN, agentId: 'sa-1' })
+  const starting = $.turn.start({ text: 'go', turnId: 't2' })
+  await clock.advance(5_000)
+  await starting
+  await clock.settle()
+  expect(events().map(one => one.type).filter(type => type !== 'question.asked')).toEqual([
+    'agent.start',
+    'agent.end',
+    'turn.start',
+  ])
+})
+
 test('a workflow agent carries its run; a loop pulse never saw start has no end', CLOSED, async ($, on) => {
   const { clock, events } = host($, on, REPO)
   await $.session.start(START)

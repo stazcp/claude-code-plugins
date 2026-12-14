@@ -648,7 +648,9 @@ with times rather than the latest state.
 | `pr.opened`, `pr.merged` | `url`: opened when a `gh pr create` call (the chat's or an agent's) prints it; merged when `gh` first says merged of a PR it had said was open |
 | `compact` | `trigger` (`manual`, `auto`, `plugin`) and `contextPercent` before it, with `tokensBefore` and `tokensAfter` where Claude Code gives them |
 
-- **Only what pulse saw.** An agent started before pulse loaded, or before a
+- **Only what pulse saw.** `agent.end` is the end of the run an agent was
+  spawned for: a teammate, or an agent woken again by a message, runs on
+  with no further event. An agent started before pulse loaded, or before a
   reload of it, has no `agent.end`; a loop pulse never saw start (Claude
   Code's own forks) has none at all. A PR opened any way but `gh pr create`
   has no `pr.opened`.

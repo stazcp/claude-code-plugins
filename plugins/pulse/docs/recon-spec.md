@@ -102,8 +102,10 @@ object a line, each `{ v: 1, at, type, ... }`, `at` an ISO time. Types are in `t
 | `pr.opened` / `pr.merged` | `url`. Opened when a `gh pr create` call, the chat's or an agent's, prints it; merged when `gh` first says merged of a PR it had said was open (asked at most once a minute, at turn ends) | delivery |
 | `compact` | `trigger` (`manual`, `auto`, `plugin`), `contextPercent` before it, `tokensBefore` and `tokensAfter` where the engine gives them; the main conversation's only, from the engine's `session.compact` hook | context health |
 
-- **Only what pulse saw.** An agent started before pulse loaded or reloaded has no `agent.end`; a loop pulse never saw
-  start (the engine's own forks) has none at all; a PR opened any way but `gh pr create` has no `pr.opened`.
+- **Only what pulse saw.** `agent.end` is the end of the run an agent was spawned for: a teammate, or an agent woken
+  again by a message, runs on with no further event. An agent started before pulse loaded or reloaded has no
+  `agent.end`; a loop pulse never saw start (the engine's own forks) has none at all; a PR opened any way but
+  `gh pr create` has no `pr.opened`.
 - **Same place, same rules as the record:** a file only its owner can read, never in a hosted session, nowhere
   without a home folder. Stricter than the record, a chat id that is not plain letters, digits, `_` and `-` gets no
   events file.

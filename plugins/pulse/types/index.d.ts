@@ -156,6 +156,7 @@ export type PulseEvent = { v: 1; at: string } & (
       index?: number
     }
   | {
+      /** The end of the run it was spawned for; a teammate or an agent woken again runs on untold. */
       type: 'agent.end'
       id: string
       agentType: string
