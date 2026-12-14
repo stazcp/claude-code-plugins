@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { BUSY, END, PANE, TYPED, rowOn } from './draw'
 import type { Engine } from './draw'
-import { GIT_DIR, SESSION, START, STATUS, TURN, host, pulseOf } from './host'
+import { CLOSED, GIT_DIR, SESSION, START, STATUS, TURN, host, pulseOf } from './host'
 
 // The invariant these hold to: a board's question is on screen, and in the
 // record, only while the chat's own main conversation wrote that board, in
@@ -26,7 +26,7 @@ const wrote = async ($: Engine, world: { next?: string }, text: string) => {
   await $.turn.complete(TURN)
 }
 
-test('a question the main conversation wrote shows, in the row and the record', async ($, on) => {
+test('a question the main conversation wrote shows, in the row and the record', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -35,7 +35,7 @@ test('a question the main conversation wrote shows, in the row and the record', 
   expect(pulse().board.needsYou.question).toBe('Fix locale here or later?')
 })
 
-test('a typed answer closes the question, at once and in the record', async ($, on) => {
+test('a typed answer closes the question, at once and in the record', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -59,7 +59,7 @@ test('a typed answer closes the question, at once and in the record', async ($, 
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test('a button answer closes the question in the record too', async ($, on) => {
+test('a button answer closes the question in the record too', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -73,7 +73,7 @@ test('a button answer closes the question in the record too', async ($, on) => {
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test('a board written while a prompt came in is not newer than it', async ($, on) => {
+test('a board written while a prompt came in is not newer than it', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, { ...GIT, callMs: 2_000 })
   await $.session.start(START)
 
@@ -88,7 +88,7 @@ test('a board written while a prompt came in is not newer than it', async ($, on
   expect(await rowOn($)).toBe(QUIET)
 })
 
-test('a resumed chat shows its old board with no question', async ($, on) => {
+test('a resumed chat shows its old board with no question', CLOSED, async ($, on) => {
   // A new process: the chat's own board file is there, and nothing here saw
   // the main conversation write it.
   const { pulse } = host($, on, { ...GIT, board: board() })
@@ -99,7 +99,7 @@ test('a resumed chat shows its old board with no question', async ($, on) => {
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test('a chat that comes back to a worktree does not get its old question back', async ($, on) => {
+test('a chat that comes back to a worktree does not get its old question back', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -117,7 +117,7 @@ test('a chat that comes back to a worktree does not get its old question back', 
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test("a subagent's board never asks, though it carries the chat's id", async ($, on) => {
+test("a subagent's board never asks, though it carries the chat's id", CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
 
@@ -135,7 +135,7 @@ test("a subagent's board never asks, though it carries the chat's id", async ($,
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test("the main conversation's board asks while a subagent's unrelated call runs alongside", async ($, on) => {
+test("the main conversation's board asks while a subagent's unrelated call runs alongside", CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
 
@@ -156,7 +156,7 @@ for (const [what, call] of [
   ['Bash', { tool: 'Bash', command: `printf %s "$B" > "$TMPDIR/pulse/${SESSION}.json"` }],
   ['Write', { tool: 'Write', file_path: `${GIT_DIR}/pulse/${SESSION}.json`, content: FORGED }],
 ] as const) {
-  test(`a subagent's ${what} over the board while the main pulse call runs is never vouched`, async ($, on) => {
+  test(`a subagent's ${what} over the board while the main pulse call runs is never vouched`, CLOSED, async ($, on) => {
     const { clock, pulse, world } = host($, on, GIT)
     await $.session.start(START)
 
@@ -179,7 +179,7 @@ for (const [what, call] of [
   })
 }
 
-test('an older board copied back over a later main pulse call does not bring its question back', async ($, on) => {
+test('an older board copied back over a later main pulse call does not bring its question back', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -196,7 +196,7 @@ test('an older board copied back over a later main pulse call does not bring its
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test('a main pulse call vouches for no board but the one its heredoc carries', async ($, on) => {
+test('a main pulse call vouches for no board but the one its heredoc carries', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
 
@@ -214,7 +214,7 @@ test('a main pulse call vouches for no board but the one its heredoc carries', a
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test('chats in one worktree keep a board file each, and never show each other\'s question', async ($, on) => {
+test('chats in one worktree keep a board file each, and never show each other\'s question', CLOSED, async ($, on) => {
   const { pulse, world, reads } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -230,14 +230,14 @@ test('chats in one worktree keep a board file each, and never show each other\'s
   expect(await rowOn($)).not.toMatch(QUESTION)
 })
 
-test('a board from a pulse before 0.5.0, in the shared file, still asks when this chat wrote it', async ($, on) => {
+test('a board from a pulse before 0.5.0, in the shared file, still asks when this chat wrote it', CLOSED, async ($, on) => {
   const { world } = host($, on, { ...GIT, shareOld: true })
   await $.session.start(START)
   await wrote($, world, board())
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test("a record kept for another chat is not drawn", async ($, on) => {
+test("a record kept for another chat is not drawn", CLOSED, async ($, on) => {
   const { world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -247,7 +247,7 @@ test("a record kept for another chat is not drawn", async ($, on) => {
   expect(await rowOn($)).toBe('')
 })
 
-test("the row follows the chat's name as the person last set it", async ($, on) => {
+test("the row follows the chat's name as the person last set it", CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -263,7 +263,7 @@ test("the row follows the chat's name as the person last set it", async ($, on) 
   expect(await rowOn($)).toMatch(/^◆ lumen {2}search i18n {2}✔3/)
 })
 
-test('a chat left and resumed in the same process does not ask again', async ($, on) => {
+test('a chat left and resumed in the same process does not ask again', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -292,7 +292,7 @@ test('a chat left and resumed in the same process does not ask again', async ($,
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test('the pulse call is told by its heredoc however the quotes are spaced', async ($, on) => {
+test('the pulse call is told by its heredoc however the quotes are spaced', CLOSED, async ($, on) => {
   const { world } = host($, on, GIT)
   await $.session.start(START)
   world.next = board()
@@ -301,7 +301,7 @@ test('the pulse call is told by its heredoc however the quotes are spaced', asyn
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test('a prompt that is not the person\'s leaves the question open', async ($, on) => {
+test('a prompt that is not the person\'s leaves the question open', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -337,7 +337,7 @@ const NOTICES = [
   { text: 'a notice', origin: { kind: 'someday-new' } },
 ]
 
-test("a notice with no origin the engine names as the person's leaves the question open, in the record too", async ($, on) => {
+test("a notice with no origin the engine names as the person's leaves the question open, in the record too", CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -363,7 +363,7 @@ test("a notice with no origin the engine names as the person's leaves the questi
 })
 
 for (const origin of [TYPED, { kind: 'bridge' }, { kind: 'sdk' }, { kind: 'slack-ping' }]) {
-  test(`a prompt of the person's (${origin.kind}) closes the question`, async ($, on) => {
+  test(`a prompt of the person's (${origin.kind}) closes the question`, CLOSED, async ($, on) => {
     const { clock, world } = host($, on, GIT)
     await $.session.start(START)
     await wrote($, world, board())
@@ -373,7 +373,7 @@ for (const origin of [TYPED, { kind: 'bridge' }, { kind: 'sdk' }, { kind: 'slack
   })
 }
 
-test('a board written while a notice came in still asks', async ($, on) => {
+test('a board written while a notice came in still asks', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, { ...GIT, callMs: 2_000 })
   await $.session.start(START)
 
@@ -387,7 +387,7 @@ test('a board written while a notice came in still asks', async ($, on) => {
   expect(await rowOn($)).toMatch(QUESTION)
 })
 
-test("a typed prompt after the board still hides that board's question once it is read again", async ($, on) => {
+test("a typed prompt after the board still hides that board's question once it is read again", CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -405,7 +405,7 @@ test("a typed prompt after the board still hides that board's question once it i
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test("a subagent's board stays out after the chat is left and resumed", async ($, on) => {
+test("a subagent's board stays out after the chat is left and resumed", CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
   world.next = board()
@@ -430,7 +430,7 @@ test("a subagent's board stays out after the chat is left and resumed", async ($
   expect(pulse().board).toBeUndefined()
 })
 
-test('only a call of a tool that writes files is watched', async ($, on) => {
+test('only a call of a tool that writes files is watched', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
 
@@ -443,7 +443,7 @@ test('only a call of a tool that writes files is watched', async ($, on) => {
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test('a pulse call still running when its chat ends vouches for nothing', async ($, on) => {
+test('a pulse call still running when its chat ends vouches for nothing', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, GIT)
   await $.session.start(START)
 
@@ -466,7 +466,7 @@ test('a pulse call still running when its chat ends vouches for nothing', async 
   expect(await rowOn($)).not.toMatch(QUESTION)
 })
 
-test('a rename stays when the transcript cannot be read', async ($, on) => {
+test('a rename stays when the transcript cannot be read', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, GIT)
   await $.session.start(START)
   await wrote($, world, board())
@@ -486,10 +486,12 @@ test('a rename stays when the transcript cannot be read', async ($, on) => {
   expect(pulse('s-0002').name).toBeUndefined()
 })
 
-test('with no board file to watch, a tool call asks git nothing', async ($, on) => {
-  const { asked } = host($, on, { ...GIT, isOldGit: true })
+test('with no board file to watch, a tool call asks git nothing', CLOSED, async ($, on) => {
+  const { asked, clock } = host($, on, { ...GIT, isOldGit: true })
   await $.session.start(START)
   await $.turn.complete(TURN)
+  // What the turn's end asked git has all been asked before counting.
+  await clock.settle()
   const before = asked('git')
   await $.tool.call({ tool: 'Bash', command: 'make test', agentId: 'a1' } as never)
   await $.tool.call({ tool: 'Bash', command: PULSE } as never)

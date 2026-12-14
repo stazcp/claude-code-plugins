@@ -1,26 +1,70 @@
-# cockpit
+# pulse
 
-Shows where a chat stands without asking the model: a row above the prompt
-that is always current, the board in a pane when you ask for it (or on its
-own in an orc session), with its question's answers to press, and one record per chat on disk for a tool
-outside the conversation.
+Where your work stands, at a glance. Two parts in one plugin:
+
+- **The board.** `/pulse` prints a compact markdown status board in the chat
+  for multi-step work: the queue of units, the steps of the active one, and
+  the one decision that needs you. Say "status" or "where are we" and it
+  prints too, and it reprints on its own when something changes (a step
+  finishes or fails, a PR is raised or merged). `✔` only for what it saw
+  pass, no prose above the board beyond a one- or two-sentence summary under
+  its title, and detail only when you ask for a row. Finished units stay in
+  the queue as `✔` rows with their end state; on a long queue they collapse
+  into one `✔ +N done` row.
+- **The cockpit.** A mod that shows where a chat stands without asking the
+  model: a row above the prompt that is always current, a pane that opens on
+  its own (the board, its question's answers to press, the agents out, the
+  worktrees in use, every live chat), and one record per chat on disk for a
+  tool outside the conversation.
 
 ```
 ◆ lumen  Search rework  ✔3 ▶1 ✖1  needs you: Fix locale here or later?
 ```
 
-All three are the same record, read by code when Claude Code starts a session
-and again at every turn start and turn end of the main conversation. Nothing
-here costs a token, and you never type `/pulse` to bring it up to date.
+The board works on its own. Where the cockpit cannot run (a Claude Code
+older than 2.1.332, or managed settings that keep a user plugin's hooks from
+running), `/pulse` prints the board in the chat, as it always has, and the
+pane's flags say in one line that the pane is not there.
+
+## Commands
+
+| | |
+|---|---|
+| `/pulse` | Print the board, or print it afresh |
+| `/pulse -r`, `/pulse --refresh` | The same: read the state again and print the board |
+| `/pulse --open` | Show the pane whole (it opens on its own once per chat) |
+| `/pulse --min` | Minimize the pane (`--minimize` too) |
+| `/pulse --hide` | Hide the pane; the row above the prompt comes back |
+| `/pulse --all` | Show every live chat in the pane; again for this chat's board |
+| `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
+| `/cockpit`, `/pulse-live` | The pane's old names, kept for one release: show, then minimize, then hide; `/cockpit answer <n>` |
+
+The cockpit answers the pane's flags itself, before the skill runs: they act
+at once, cost no model turn, and never print a board. `/pulse` can't be the
+mod's own command, since the skill holds that name, so the mod hooks the
+skill's run: a line that is exactly one flag (with its answer, for
+`--answer`) is the pane's, and everything else after `/pulse` goes to the
+skill. A flag with anything else after it is told how the flags go.
+
+## The board
+
+The board, the rules it keeps and the file it is kept in are in
+[SKILL.md](skills/pulse/SKILL.md). The board is also written to a file of
+the chat's own, `pulse/<session id>.json` under `$TMPDIR` when that folder is
+yours alone, else under `${XDG_CACHE_HOME:-$HOME/.cache}`. Only the main
+conversation writes it, in one Bash call; where that call is refused, pulse
+prints the board and skips the file. While the cockpit's pane is on screen
+the board is in it, so the chat gets one line in its place (title, symbols
+counted, the question) unless you ask to see the board there.
 
 ## The row
 
 One row above the prompt, drawn from the record as last written.
 
-With a board ([pulse](../pulse) has printed one in this chat):
+With a board (`/pulse` has printed one in this chat):
 
 ```
-◆ lumen  Search rework  ✔2 ▶1 ✖1 ·1  12m old  needs you: Fix locale here or later?  /cockpit to answer
+◆ lumen  Search rework  ✔2 ▶1 ✖1 ·1  12m old  needs you: Fix locale here or later?  /pulse --open to answer
 ```
 
 - the product, and the chat's name if you have set one with `/rename`, else
@@ -33,7 +77,7 @@ With a board ([pulse](../pulse) has printed one in this chat):
   `updatedAt` less `board.writtenAt`;
 - the board's question while it is still open (below), which is what is
   cut first when the row runs out of room;
-- `/cockpit to answer`, when the question has answers to pick from and
+- `/pulse --open to answer`, when the question has answers to pick from and
   the row has the room left;
 - `ctx 42%  ~$1.87` last: the session's context window fill and what it has
   cost so far, as Claude Code itself counts them (the status line's figures,
@@ -63,7 +107,7 @@ and the turn. The row is always one row, cut to the width it has.
 
 While the pane is up the row is not drawn: the pane has all of it, and
 nothing is on screen twice. That holds for a pane behind another pane's tab
-too, which `/cockpit` brings back to the front. It is this plugin's own row. Another mod's row,
+too, which `/pulse --open` brings back to the front. It is this plugin's own row. Another mod's row,
 such as [orc-ledger](../orc-ledger)'s, is drawn with it: neither takes the
 other's place. A chat begun with `/clear`, or picked up with `/resume` inside
 a running session, has no row until its first turn starts, and a hosted
@@ -71,8 +115,11 @@ session has none at all.
 
 ## The pane
 
-`/cockpit` shows the board in a pane. Again minimizes it, and a third time
-hides it. `/pulse-live`, its name before 0.8.0, does the same for one release. Beside the transcript, where there is room, it is the whole board,
+The pane opens on its own once per chat (below), and `/pulse --open`,
+`--min` and `--hide` show it whole, minimize it and hide it. `/cockpit`
+(its command in 0.8.x) and `/pulse-live` (before 0.8.0) still work for one
+release: each shows it, then minimizes it, then hides it. Beside the
+transcript, where there is room, it is the whole board,
 with what the chat has going on around it:
 
 ```
@@ -241,30 +288,21 @@ Being your prompt, a refresh closes the board's question on screen as any
 prompt of yours does; the board the model prints back asks it again if it is
 still open.
 
-### Opened on its own in an orc session
+### Opened on its own
 
-In an orc session the pane opens without `/cockpit`, in the same state
-`/cockpit` leaves it (`pane: full` in the record), so pulse prints its one
-line in the chat from the first board on. An orc session is one Claude Code
-runs as orc's agent (`claude --agent orc:orchestrator`, which the engine
-reports as the session's agent), or one where orc's skill was loaded
-(`/orc`). The skill is heard loading three ways: the skill's own prompt, the
-main conversation's call of the Skill tool for `orc:orc`, and your own
-`/orc:orc` (heard only when the engine says it is yours, as for closing a
-question below: from 0.6.4 an `/orc:orc` prompt of no known origin,
-or relayed by a channel, does not open it on its own, though the skill's own
-prompt still does if it loads), so the pane still opens where managed settings put a hook of
-their own ahead of this mod's that keeps the first from it. It opens as the
-session starts, or as the skill loads; where no surface draws a pane yet, it
-is shown at the first turn start one does.
+The pane opens on its own once per chat, as the session starts, in the same
+state `/pulse --open` leaves it (`pane: full` in the record), so pulse
+prints its one line in the chat from the first board on. Where no surface
+draws a pane yet (a terminal too narrow for one opened unasked, say), it is
+shown at the first turn start one does. A pane you hid, or closed by its
+mark, stays closed for the rest of that chat, through reloads of this mod;
+one you opened or closed yourself before it opened is left to you too. A
+new chat (`/clear`) opens it again. Opened on its own it asks for no board:
+nothing is sent that you did not send.
 
-It opens once per chat. Minimize or hide it as ever: a pane you hid, or
-closed by its mark, stays closed for the rest of that chat, through reloads
-of this mod; one you opened or closed with `/cockpit` before it opened is
-left to you too. A new chat (`/clear`) in a session run as orc's agent opens
-it again; one in a session that only loaded the skill does not, until the
-skill is loaded there. Opened on its own it asks for no board: nothing is
-sent that you did not send. Any other session is unchanged.
+To keep it from opening on its own, turn off **Open the pane on its own**
+(the `openPane` option) in `/config`. It then opens only on `/pulse --open`.
+Before 0.9.0 it opened on its own only in an orc session.
 
 ### Answering the board's question
 
@@ -278,8 +316,8 @@ as sent by this plugin either way:
   layout does). A click works with the keyboard still at the prompt.
 - **Or press its digit**, once the pane has the keyboard: ctrl+x tab gives it
   that, Esc gives it back. `m` there minimizes and expands the pane.
-- **Or type `/cockpit answer 2`**, or `/cockpit answer later`, which
-  needs no pane at all.
+- **Or type `/pulse --answer 2`**, or `/pulse --answer later`, which
+  needs no pane at all (`/cockpit answer 2` too, for one release).
 
 What can be sent is held tight, since the model wrote the list and the
 answer goes out under your name:
@@ -318,12 +356,11 @@ row, the pane and the record, only while all of these hold:
   chat's copied back, shows but asks nothing, and subagents busy with other calls alongside take nothing away
   (from 0.6.3; before, any such call kept the question off). Pulse 0.6.0
   says in its call where it wrote the board, and only the main
-  conversation's word for that is taken. Calls of the Skill tool are watched
-  too, but only to hear orc's skill load. Calls of every other tool go
+  conversation's word for that is taken. Calls of every other tool go
   unwatched, so the mod leaves their background and live output as they
   are; a board one of those leaves shows, asking nothing;
 - it was written after your last prompt. Any prompt of yours closes it:
-  typed in the chat, pressed on a button, or sent with `/cockpit answer`.
+  typed in the chat, pressed on a button, or sent with `/pulse --answer`.
   Only a prompt the engine says is yours counts: your Enter at the prompt,
   your Remote Control client, the SDK host's own turn (the desktop app's),
   your ping from Slack, or another plugin's message sent as yours. Anything
@@ -331,7 +368,7 @@ row, the pane and the record, only while all of these hold:
   a notice the session gets (an agent done, a timer, another session's
   message, the desktop app's "finished a turn"), a message an MCP channel
   relays, a follow-up to your own action, a prompt with no origin the engine
-  can place, and `/cockpit` itself (from 0.6.4; before, a
+  can place, and `/cockpit` or a `/pulse` pane flag itself (from 0.6.4; before, a
   prompt the engine could not place counted as yours, so such a notice
   closed the question).
 
@@ -342,8 +379,10 @@ conversation asks again.
 
 ### Asking for a board
 
-Opened on a chat that has a record and no board of its own, the pane asks
-for one: `/cockpit` sends `Show the pulse board.` as your next prompt,
+`/pulse --open` asks the model for nothing: with no board yet, the pane says
+so, and `/pulse` prints one into it. `/cockpit`, kept for one release, still
+asks as it did: opened on a chat that has a record and no board of its own,
+`/cockpit` sends `Show the pulse board.` as your next prompt,
 which brings the pulse skill, and the pane says `Asking for a board…` until
 the board comes. It asks only from your own command, never on a timer or as
 it draws, and at most one ask is out at a time: opening the pane again before
@@ -401,7 +440,10 @@ looking once the pane is hidden.
     "writtenAt": "2026-01-01T11:58:00Z"
   },
   "boardPath": "/private/var/folders/xy/…/T/pulse/0b6f….json",
-  "usage": { "contextPercent": 42, "contextTokens": 84000, "contextWindow": 200000, "costUsd": 1.874 }
+  "usage": {
+    "contextPercent": 42, "contextTokens": 84000, "contextWindow": 200000, "costUsd": 1.874,
+    "since": "2026-01-01T09:30:00.000Z", "at": "2026-01-01T12:00:00.000Z"
+  }
 }
 ```
 
@@ -477,9 +519,13 @@ looking once the pane is hidden.
   (`$.session.usage()`, the status line's figures): `contextPercent` (the
   last response's input against the model's window, a whole percentage),
   `contextTokens`, `contextWindow`, and `costUsd`, an estimate as `/cost`
-  totals it, not the bill. Rewritten at every turn start and turn end and
-  whenever Claude Code measures the context or the cost moving. Each figure
-  is left out while Claude Code has none, and the block with all of them.
+  totals it, not the bill, counted from `since`: when the session these
+  figures count from began, as Claude Code says (`startedAt`), which a chat
+  resumed in a new process may move. `at` is when the figures were read, so
+  a reader can tell them from a newer reading of its own. Rewritten at every
+  turn start and turn end and whenever Claude Code measures the context or
+  the cost moving. Each figure is left out while Claude Code has none, and
+  the block with all of them.
 - `pane`: how this chat's pane stands, `full` or `compact` while it is on
   screen, `closed` otherwise (gone, hidden behind another pane, or gone with
   a `/clear`). Written the moment it changes; `closed` once the chat ends or
@@ -505,7 +551,8 @@ own press or command: it sends the answer you picked as your next prompt. A
 start, a turn start or a turn end waits for git and the write, some tens of
 milliseconds in an ordinary repository, and never for the network.
 
-`board.sessionId`, `name`, `boardPath`, `usage`, `auto.turnStartedAt`,
+`board.sessionId`, `name`, `boardPath`, `usage` (`usage.since` and
+`usage.at` in 0.9.0), `auto.turnStartedAt`,
 `auto.endedAt` and the `working` value of `auto.turn` were added after the
 first `v: 1` records. They are
 additions: a reader of the older shape still reads these.
@@ -531,52 +578,69 @@ before.
 ```
 /plugin marketplace add stazcp/skillz
 /plugin install pulse@staz
-/plugin install cockpit@staz
 ```
 
-Needs Claude Code 2.1.332 or later, running on your own machine (a hosted
-session writes nothing), on macOS or Linux, and pulse 0.3.1 or later for the
-board (an older pulse does not say which chat wrote it), 0.4.0 or later for a
-board outside git and for the one line in the chat, 0.5.0 or later for a
-board file of each chat's own in a shared worktree, 0.6.0 or later for a
-board under the sandbox, which `ls` and `id` vouch for before it is read
-(without them it does not show), and 0.8.0 or later for the board's summary. `git` gives the branch facts (2.31 or later for the
-product name, and for an older pulse's board) and `gh`, signed in,
-the PR; without either the record just has less in it. This
-plugin is a hooks module (a "mod"), an early-access part of Claude Code that
-can change between releases.
+The board needs nothing more. The cockpit needs Claude Code 2.1.332 or
+later, running on your own machine (a hosted session writes nothing), on
+macOS or Linux. `git` gives the branch facts (2.31 or later for the product
+name) and `gh`, signed in, the PR; without either the record just has less
+in it. A board under the sandbox shows in the pane only once `ls` and `id`
+vouch for its folder. The cockpit is a hooks module (a "mod"), an
+early-access part of Claude Code that can change between releases; where it
+cannot run, the board still prints in the chat.
 
 To see it work, start Claude Code in a repository: the row is there from the
-start. Ask for `/pulse` and it carries the board from the next turn end on.
-Then `/cockpit` for the pane, and for the record:
+start, and the pane opens once the terminal has room for it. Ask for `/pulse`
+and the board is in the pane from then on. For the record:
 
 ```sh
 cat ~/.claude/pulse/sessions/*.json
 ```
 
-## Coming from pulse-live
+## Coming from cockpit or pulse-live
 
-Before 0.8.0 this plugin was pulse-live. The marketplace lists the rename
-(`"renames": { "pulse-live": "cockpit" }`), so an installed pulse-live loads
-as cockpit once the marketplace updates (`claude plugin marketplace update
-staz`), with a one-time notice. If `claude plugin list` still shows
-pulse-live after that, install cockpit and take pulse-live off by hand, so
-only one of them writes each chat's record:
+Before 0.9.0 the row and pane were a plugin of their own: cockpit (0.8.x),
+and pulse-live before that. Both are part of pulse now, so only pulse should
+be installed: two copies would each write every chat's record. The
+marketplace lists the merge (`"renames": { "pulse-live": "pulse", "cockpit":
+"pulse" }`), and Claude Code acts on it when pulse is installed or updated,
+not when the marketplace alone is refreshed. Then restart Claude Code.
+
+With pulse installed already (cockpit or pulse-live beside it):
 
 ```sh
-claude plugin install cockpit@staz
+claude plugin marketplace update staz
+claude plugin update pulse@staz
+```
+
+With only cockpit or pulse-live installed:
+
+```sh
+claude plugin marketplace update staz
+claude plugin install pulse@staz
+```
+
+Either takes cockpit and pulse-live off. If `claude plugin list` still shows
+one of them afterwards, take it off by hand:
+
+```sh
+claude plugin uninstall cockpit@staz
 claude plugin uninstall pulse-live@staz
 ```
 
 Nothing else moves: the record is still `~/.claude/pulse/sessions/<session
-id>.json` with the same fields, and the boards are read from the same files.
-`/pulse-live` still runs `/cockpit` for one release. While pulse-live is
-still installed it holds that name, and `/cockpit` comes without it.
+id>.json` with the same fields (and two new ones, `usage.at` and
+`usage.since`), and the boards are read from the same files. `/cockpit` and
+`/pulse-live` still work the pane for one release; while the old cockpit or
+pulse-live plugin is still installed it holds those names, and pulse
+registers neither. The pane now opens on its own in every chat, not only in
+an orc session; the `openPane` option above turns that off.
 
 ## Develop
 
 ```
-claude plugin validate plugins/cockpit
-claude plugin test plugins/cockpit
-claude --plugin-dir plugins/pulse --plugin-dir plugins/cockpit
+claude plugin validate plugins/pulse
+claude plugin test plugins/pulse
+plugins/pulse/tests/board-command.sh
+claude --plugin-dir plugins/pulse
 ```

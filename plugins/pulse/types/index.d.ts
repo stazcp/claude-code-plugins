@@ -62,8 +62,18 @@ export type Usage = {
   contextTokens?: number
   /** The model's context window, in tokens. */
   contextWindow?: number
-  /** What the session has cost so far in US dollars, as `/cost` totals it: an estimate, not the bill. */
+  /**
+   * What the session has cost in US dollars since `since`, as `/cost` totals
+   * it: an estimate, not the bill.
+   */
   costUsd?: number
+  /**
+   * When the session these figures count from began, as an ISO time: the
+   * engine's `$.session.usage().startedAt`. Absent where the engine says none.
+   */
+  since?: string
+  /** When these figures were read, as an ISO time; absent where the clock said none. */
+  at?: string
 }
 
 /** One chat's record; `v` is bumped on any breaking change. */
@@ -161,7 +171,7 @@ export type PrCache = Record<string, { at: number; pr: Pr | null }>
 
 declare module 'claude-code' {
   interface PluginState {
-    cockpit: {
+    pulse: {
       prCache: Shaped<PrCache>
       /** This chat's record as last written, which the row and the pane draw. */
       record: Shaped<PulseRecord | null>
@@ -171,15 +181,13 @@ declare module 'claude-code' {
       isWorking: boolean
       /** The answer sent for the board's question, or why a press sent none. */
       answered: Shaped<{ key: string; sent?: string; note?: string } | null>
-      /** What became of the ask for a board `/cockpit` made, while the chat has none. */
+      /** What became of the ask for a board `/cockpit` (or the band's refresh) made, while the chat has none. */
       asking: string | null
       /**
        * The chat whose pane this mod has opened on its own, or whose pane the
        * person has already opened or closed: it is not opened again for it.
        */
       autoOpened: string | null
-      /** The chat in which the orc skill was loaded, which makes it an orc session. */
-      orcSkill: string | null
       /** When the person last sent the chat a prompt, by this mod's clock. */
       prompted: Shaped<{ sessionId: string; at: number } | null>
       /**

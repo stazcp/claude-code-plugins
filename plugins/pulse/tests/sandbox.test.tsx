@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { BUSY, END, TYPED, rowOn } from './draw'
 import type { Engine } from './draw'
-import { FILE, GIT_DIR, HOME, SESSION, START, STATUS, TURN, host, pulseOf, tmpOf } from './host'
+import { CLOSED, FILE, GIT_DIR, HOME, SESSION, START, STATUS, TURN, host, pulseOf, tmpOf } from './host'
 
 // Pulse 0.6.0 writes the board under its own `$TMPDIR`, which the sandbox
 // always lets it write, and prints where; this mod's `$TMPDIR` is not the
@@ -24,7 +24,7 @@ const wrote = async ($: Engine, world: { next?: string }, text: string) => {
   await $.turn.complete(TURN)
 }
 
-test('a board written under the sandbox tmp folder shows, with its question', async ($, on) => {
+test('a board written under the sandbox tmp folder shows, with its question', CLOSED, async ($, on) => {
   const { pulse, reads, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -40,7 +40,7 @@ for (const [where, given] of [
   ['outside git', { isTmp: true }],
   ['with a git too old to say where its directory is', { ...SANDBOXED, isOldGit: true }],
 ] as const) {
-  test(`${where}, a board written under tmp shows too`, async ($, on) => {
+  test(`${where}, a board written under tmp shows too`, CLOSED, async ($, on) => {
     const { pulse, world } = host($, on, given)
     await $.session.start(START)
     await wrote($, world, board())
@@ -48,7 +48,7 @@ for (const [where, given] of [
   })
 }
 
-test('a typed answer closes a question written under tmp, and a reload does not bring it back', async ($, on) => {
+test('a typed answer closes a question written under tmp, and a reload does not bring it back', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -66,7 +66,7 @@ test('a typed answer closes a question written under tmp, and a reload does not 
   expect(pulse().boardPath).toBe(tmpOf())
 })
 
-test('a new process finds the board where the record says, with no question', async ($, on) => {
+test('a new process finds the board where the record says, with no question', CLOSED, async ($, on) => {
   // A record an earlier run left, naming the board's file under tmp; the
   // board was written before this process saw anything.
   const record = JSON.stringify({ v: 1, sessionId: SESSION, boardPath: tmpOf(), auto: { turn: 'idle' } })
@@ -78,7 +78,7 @@ test('a new process finds the board where the record says, with no question', as
   expect('needsYou' in pulse().board).toBe(false)
 })
 
-test("a subagent's board under tmp never shows, though it says where it wrote", async ($, on) => {
+test("a subagent's board under tmp never shows, though it says where it wrote", CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, SANDBOXED)
   await $.session.start(START)
 
@@ -91,7 +91,7 @@ test("a subagent's board under tmp never shows, though it says where it wrote", 
   expect(pulse().boardPath).toBeUndefined()
 })
 
-test("a subagent's write over the chat's tmp board is not the chat's", async ($, on) => {
+test("a subagent's write over the chat's tmp board is not the chat's", CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -105,7 +105,7 @@ test("a subagent's write over the chat's tmp board is not the chat's", async ($,
   expect(await rowOn($)).not.toMatch(QUESTION)
 })
 
-test("a main pulse call under tmp asks while a subagent's unrelated call runs alongside", async ($, on) => {
+test("a main pulse call under tmp asks while a subagent's unrelated call runs alongside", CLOSED, async ($, on) => {
   const { clock, world } = host($, on, SANDBOXED)
   await $.session.start(START)
 
@@ -126,7 +126,7 @@ for (const [what, printed] of [
   ['a path that climbs out', `pulse-board: /tmp/../etc/pulse/${SESSION}.json\n`],
   ['a folder named for a user id', `pulse-board: /tmp/pulse-501/${SESSION}.json\n`],
 ] as const) {
-  test(`a printed path to ${what} is not taken`, async ($, on) => {
+  test(`a printed path to ${what} is not taken`, CLOSED, async ($, on) => {
     const { pulse, reads, world } = host($, on, { ...SANDBOXED, printed })
     await $.session.start(START)
     await wrote($, world, board())
@@ -137,7 +137,7 @@ for (const [what, printed] of [
   })
 }
 
-test('the git directory is still read for a board a pulse before 0.6.0 wrote', async ($, on) => {
+test('the git directory is still read for a board a pulse before 0.6.0 wrote', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, { status: STATUS })
   await $.session.start(START)
   await wrote($, world, board())
@@ -145,7 +145,7 @@ test('the git directory is still read for a board a pulse before 0.6.0 wrote', a
   expect(pulse().boardPath).toBeUndefined()
 })
 
-test('a /clear starts the next chat with no board path of its own', async ($, on) => {
+test('a /clear starts the next chat with no board path of its own', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -177,7 +177,7 @@ for (const [what, given] of [
   ['a pulse folder with an access list', { tmpDir: { mode: 'drwx------+' } }],
   ['a folder above it with an access list', { tmpBase: { mode: 'drwx------+' } }],
 ] as const) {
-  test(`${what} is never read`, async ($, on) => {
+  test(`${what} is never read`, CLOSED, async ($, on) => {
     const { pulse, reads, world } = host($, on, { ...SANDBOXED, ...given })
     await $.session.start(START)
     await wrote($, world, board())
@@ -189,7 +189,7 @@ for (const [what, given] of [
 }
 
 for (const mode of ['drwx------@', 'drwx------.']) {
-  test(`a pulse folder marked ${mode.at(-1)} (attributes, a security context) is read`, async ($, on) => {
+  test(`a pulse folder marked ${mode.at(-1)} (attributes, a security context) is read`, CLOSED, async ($, on) => {
     const { pulse, world } = host($, on, { ...SANDBOXED, tmpDir: { mode }, tmpBase: { mode } })
     await $.session.start(START)
     await wrote($, world, board())
@@ -197,14 +197,14 @@ for (const mode of ['drwx------@', 'drwx------.']) {
   })
 }
 
-test('a pulse folder others can only read is read', async ($, on) => {
+test('a pulse folder others can only read is read', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, { ...SANDBOXED, tmpDir: { mode: 'drwxr-xr-x' } })
   await $.session.start(START)
   await wrote($, world, board())
   expect(pulse().board.needsYou.question).toBe('Fix locale here or later?')
 })
 
-test('a board swapped for a link after it was taken is not read again', async ($, on) => {
+test('a board swapped for a link after it was taken is not read again', CLOSED, async ($, on) => {
   const { pulse, reads, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -218,7 +218,7 @@ test('a board swapped for a link after it was taken is not read again', async ($
   expect(pulse().board?.title).not.toBe('Planted')
 })
 
-test("a board whose folder becomes another user's after it was taken is not read again", async ($, on) => {
+test("a board whose folder becomes another user's after it was taken is not read again", CLOSED, async ($, on) => {
   const { pulse, reads, world } = host($, on, SANDBOXED)
   await $.session.start(START)
   await wrote($, world, board())
@@ -231,7 +231,7 @@ test("a board whose folder becomes another user's after it was taken is not read
   expect(reads().slice(before)).not.toContain(tmpOf())
 })
 
-test('a board under the cache folder shows, when TMPDIR was not fit', async ($, on) => {
+test('a board under the cache folder shows, when TMPDIR was not fit', CLOSED, async ($, on) => {
   const at = `${HOME}/.cache/pulse/${SESSION}.json`
   const { pulse, world } = host($, on, { ...SANDBOXED, tmpAt: at })
   await $.session.start(START)
@@ -240,7 +240,7 @@ test('a board under the cache folder shows, when TMPDIR was not fit', async ($, 
   expect(pulse().boardPath).toBe(at)
 })
 
-test('once the board is under tmp, an older board in the git directory is not shown for it', async ($, on) => {
+test('once the board is under tmp, an older board in the git directory is not shown for it', CLOSED, async ($, on) => {
   const { pulse, world } = host($, on, { ...SANDBOXED, board: board({ title: 'Old board' }) })
   await $.session.start(START)
   await wrote($, world, board())
@@ -252,7 +252,7 @@ test('once the board is under tmp, an older board in the git directory is not sh
   expect(pulse().board?.title).not.toBe('Old board')
 })
 
-test('with no board file known yet, a main pulse call overlapped by a subagent write vouches for nothing', async ($, on) => {
+test('with no board file known yet, a main pulse call overlapped by a subagent write vouches for nothing', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, { ...SANDBOXED, isOldGit: true })
   await $.session.start(START)
 

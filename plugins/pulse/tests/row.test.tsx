@@ -2,9 +2,9 @@ import { expect, test } from 'claude-code/testing'
 import type { Plugin } from 'claude-code/testing'
 
 import { BAND, BUSY, END, PANE, SURFACES, command, paneOn, rowOn, rule } from './draw'
-import { BOARD, PR, REPO, SESSION, START, STATUS, TURN, host } from './host'
+import { BOARD, CLOSED, PR, REPO, SESSION, START, STATUS, TURN, host } from './host'
 
-test('the row shows the board: title, symbols counted, and the question', async ($, on) => {
+test('the row shows the board: title, symbols counted, and the question', CLOSED, async ($, on) => {
   host($, on, { ...REPO, board: JSON.stringify(BUSY) })
 
   // No record yet, no row.
@@ -22,7 +22,7 @@ test('the row shows the board: title, symbols counted, and the question', async 
   expect(await rowOn($, { hasSurvey: true })).toBe('')
 })
 
-test('each turn end brings the row up to date, with no /pulse typed', async ($, on) => {
+test('each turn end brings the row up to date, with no /pulse typed', CLOSED, async ($, on) => {
   const { world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
 
   await $.turn.complete(TURN)
@@ -48,7 +48,7 @@ test('each turn end brings the row up to date, with no /pulse typed', async ($, 
   expect(await rowOn($)).toMatch(/◆1 ·1/)
 })
 
-test('with no board the row is what code read for free', async ($, on) => {
+test('with no board the row is what code read for free', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, { status: STATUS, pr: JSON.stringify(PR), ghMs: 5_000 })
 
   // Git is there at once; the PR joins the row when `gh` answers.
@@ -87,7 +87,7 @@ test('with no board the row is what code read for free', async ($, on) => {
   expect(await rowOn($)).toBe('◆ lumen  feat/search  #12  idle')
 })
 
-test('outside git the row is the folder and the turn', async ($, on) => {
+test('outside git the row is the folder and the turn', CLOSED, async ($, on) => {
   const { world } = host($, on, { agents: [] })
 
   await $.session.start(START)
@@ -101,7 +101,7 @@ test('outside git the row is the folder and the turn', async ($, on) => {
   expect(await rowOn($)).toBe('◆ lumen-wt  idle  3 agents out')
 })
 
-test('a board that lags the record says how old it is', async ($, on) => {
+test('a board that lags the record says how old it is', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, REPO)
   const aged = async (writtenAt: unknown) => {
     world.board = JSON.stringify({ ...BUSY, needsYou: undefined, writtenAt })
@@ -133,7 +133,7 @@ test('a board that lags the record says how old it is', async ($, on) => {
   )
 })
 
-test('the row stays one row: long text is cut to the band, and kept on one line', async ($, on) => {
+test('the row stays one row: long text is cut to the band, and kept on one line', CLOSED, async ($, on) => {
   const { world } = host($, on, REPO)
   world.board = JSON.stringify({
     ...BUSY,
@@ -175,20 +175,20 @@ test('the row stays one row: long text is cut to the band, and kept on one line'
   expect(await rowOn($, { bodyColumns: 0 })).toBe('◆ lumen  検索を作り…')
 })
 
-test('/pulse-live, its old name, still runs /cockpit for one release', async ($, on) => {
+test('/pulse-live, its old name, still runs /cockpit for one release', CLOSED, async ($, on) => {
   const { commands } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.session.start(START)
   expect(commands).toEqual([{ name: 'cockpit', aliases: ['pulse-live'] }])
 })
 
-test('with the old name held (pulse-live still installed), /cockpit is registered alone', async ($, on) => {
+test('with the old name held (pulse-live still installed), /cockpit is registered alone', CLOSED, async ($, on) => {
   const { commands } = host($, on, { ...REPO, board: JSON.stringify(BUSY), isOldHeld: true })
   await $.session.start(START)
   expect(commands).toEqual([{ name: 'cockpit', aliases: ['pulse-live'] }, { name: 'cockpit' }])
   expect(await command($)).toBe('Cockpit shown. /cockpit minimizes it.')
 })
 
-test('/cockpit shows the whole board in a pane, minimizes it, then hides it', async ($, on) => {
+test('/cockpit shows the whole board in a pane, minimizes it, then hides it', CLOSED, async ($, on) => {
   const { clock, panes, world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.session.start(START)
   await clock.settle()
@@ -281,7 +281,7 @@ test('/cockpit shows the whole board in a pane, minimizes it, then hides it', as
   expect(await command($, 'bigger')).toBe('Usage: /cockpit, or /cockpit answer <number or answer>')
 })
 
-test("the pane's own control minimizes and expands it", async ($, on) => {
+test("the pane's own control minimizes and expands it", CLOSED, async ($, on) => {
   host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
   await command($)
@@ -303,7 +303,7 @@ test("the pane's own control minimizes and expands it", async ($, on) => {
   expect(await command($)).toBe('Cockpit hidden.')
 })
 
-test('above the prompt the whole board keeps to a dozen lines', async ($, on) => {
+test('above the prompt the whole board keeps to a dozen lines', CLOSED, async ($, on) => {
   const { world } = host($, on, REPO)
   const units = ['Search', 'Filters', 'Sorting', 'Paging', 'Export', 'Share'].map((name, i) => ({
     sym: i < 2 ? '✔' : i === 3 ? '▶' : '·',
@@ -368,7 +368,7 @@ test('above the prompt the whole board keeps to a dozen lines', async ($, on) =>
   ])
 })
 
-test('a title that only repeats the product is said once', async ($, on) => {
+test('a title that only repeats the product is said once', CLOSED, async ($, on) => {
   const { world } = host($, on, REPO)
   for (const title of ['lumen', ' Lumen ', '']) {
     world.board = JSON.stringify({ ...BUSY, title, needsYou: undefined })
@@ -386,7 +386,7 @@ test('a title that only repeats the product is said once', async ($, on) => {
   expect(await rowOn($)).toBe('◆ lumen  lumen search  ✔3 ▶1 ✖1 ·1')
 })
 
-test('the pane keeps up with the record, and sizes its tables to where it sits', async ($, on) => {
+test('the pane keeps up with the record, and sizes its tables to where it sits', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete({ ...TURN, reason: 'error' })
   await clock.settle()
@@ -482,7 +482,7 @@ test('the pane keeps up with the record, and sizes its tables to where it sits',
   expect(widget.lines).toEqual(['◆ lumen  Sweep  ·34  3h old'])
 })
 
-test('a link is only made of an address a surface is sure to open', async ($, on) => {
+test('a link is only made of an address a surface is sure to open', CLOSED, async ($, on) => {
   const { world } = host($, on, { status: STATUS })
   world.board = JSON.stringify({
     sessionId: SESSION,
@@ -507,7 +507,7 @@ test('a link is only made of an address a surface is sure to open', async ($, on
   ])
 })
 
-test('the pane with no board says so, and with no record says that', async ($, on) => {
+test('the pane with no board says so, and with no record says that', CLOSED, async ($, on) => {
   const { world } = host($, on, { agents: [] })
 
   // Opened before anything was written.
@@ -585,7 +585,7 @@ test("with another mod's row above the prompt, each draws its own", { plugins: [
   expect(await band()).toEqual(['◆ orc  cheap 1'])
 })
 
-test('a /clear takes the row away until the new chat has its record', async ($, on) => {
+test('a /clear takes the row away until the new chat has its record', CLOSED, async ($, on) => {
   const { clock, world, pulse } = host($, on, { ...REPO, board: JSON.stringify(BUSY), ghMs: 5_000 })
 
   // The turn ends with `gh` still out, and the person clears the chat: the
@@ -637,7 +637,7 @@ test('a /clear takes the row away until the new chat has its record', async ($, 
   expect(await rowOn($)).toMatch(/^◆ lumen {2}Search rework/)
 })
 
-test('a drawing that is up redraws when the record changes', async ($, on) => {
+test('a drawing that is up redraws when the record changes', CLOSED, async ($, on) => {
   const { world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
@@ -656,7 +656,7 @@ test('a drawing that is up redraws when the record changes', async ($, on) => {
   await pane.unmount()
 })
 
-test('the row needs no disk, and a hosted session has none', async ($, on) => {
+test('the row needs no disk, and a hosted session has none', CLOSED, async ($, on) => {
   const { world, writes } = host($, on, { ...REPO, board: JSON.stringify(BUSY), isReadOnly: true })
 
   // A record the disk refuses is still drawn.

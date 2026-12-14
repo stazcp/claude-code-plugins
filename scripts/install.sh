@@ -5,13 +5,15 @@
 #
 # Without a flag it installs the plain plugins (skills and agents), which work
 # on any recent Claude Code. --with-mods also installs the mods: plugins that
-# run a hooks module inside Claude Code (today, orc-ledger and cockpit). Mods
+# run a hooks module inside Claude Code (today, orc-ledger). Mods
 # are optional, early access, and each needs the Claude Code version its
 # plugin.json states under engines; one this Claude Code is too old for is left
 # out, with a note.
 #
-# A mod is any plugin here with a "modules" entry in its hooks/hooks.json, so a
-# new plugin needs no change to this script. Run it again at any time: plugins
+# A mod is any plugin here with a "modules" entry in its hooks/hooks.json and
+# no skills/ folder, so a new plugin needs no change to this script. A plugin
+# with skills and a hooks module too (pulse, whose pane is its module) is
+# plain: its skills work on any Claude Code, and its module only where it can. Run it again at any time: plugins
 # already installed are left as they are, and --with-mods adds the mods to an
 # install made without them. To take a mod off again:
 #   claude plugin uninstall orc-ledger@staz
@@ -62,7 +64,8 @@ for plugin in catalog["plugins"]:
     if isinstance(source, str):
         folder = os.path.join(root, source)
         hooks = os.path.join(folder, "hooks", "hooks.json")
-        if os.path.isfile(hooks) and json.load(open(hooks)).get("modules"):
+        has_skills = os.path.isdir(os.path.join(folder, "skills"))
+        if not has_skills and os.path.isfile(hooks) and json.load(open(hooks)).get("modules"):
             kind = "mod"
             manifest = json.load(open(os.path.join(folder, ".claude-plugin", "plugin.json")))
             stated = re.match(r">=\s*(\d+(?:\.\d+)*)$", str(manifest.get("engines", {}).get("claude-code", "")))

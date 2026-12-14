@@ -112,7 +112,11 @@ export type World = {
   /** What a pulse 0.6.0 call prints in place of its own `pulse-board:` line. */
   printed?: string
   /** What the engine's `$.session.usage()` answers; absent for an engine with no such call. */
-  usage?: { context?: { tokens?: number; window: number; percent?: number }; cost?: { usd: number } }
+  usage?: {
+    startedAt?: number
+    context?: { tokens?: number; window: number; percent?: number }
+    cost?: { usd: number }
+  }
   /** What `git status` prints; absent for a folder outside git. */
   status?: string
   /** What `gh pr view` prints; absent for a branch with no PR. */
@@ -455,3 +459,10 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
 export const pulseOf = (text = '') => `cat > "$f" <<'PULSE'\n${text}\nPULSE`
 
 export const REPO = { status: STATUS, pr: JSON.stringify(PR), board: JSON.stringify(BOARD), byMain: true }
+
+/**
+ * A test's options for a chat whose pane does not open on its own (the
+ * `openPane` option off): the row, the record and `/cockpit` as they stand
+ * before anyone opens the pane.
+ */
+export const CLOSED = { options: { openPane: false } } as const

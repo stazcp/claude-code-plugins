@@ -1,6 +1,6 @@
 ---
 name: pulse
-description: Print a compact markdown status board in the terminal for multi-step or multi-layer work — what is done, what is running, what is blocked, and the one thing that needs the user. Use when the user says /pulse, "status", "where are we", "show the board", or asks for a short or glanceable summary of work in progress; and reprint it on your own whenever the state of long-running work changes (a step finishes, something fails, a PR is raised or merged, or you need a decision). Replaces long prose progress reports.
+description: Print a compact markdown status board in the terminal for multi-step or multi-layer work — what is done, what is running, what is blocked, and the one thing that needs the user. Use when the user says /pulse (or /pulse -r, --refresh), "status", "where are we", "show the board", or asks for a short or glanceable summary of work in progress; and reprint it on your own whenever the state of long-running work changes (a step finishes, something fails, a PR is raised or merged, or you need a decision). Replaces long prose progress reports.
 ---
 
 # Pulse
@@ -100,7 +100,9 @@ Only these.
 
 ## When to print
 
-- When the user asks (`/pulse`, "status", "where are we").
+- When the user asks (`/pulse`, `/pulse -r` or `--refresh`, "status",
+  "where are we"). `-r` and `--refresh` ask for the board afresh: read the
+  state again and print it, as for `/pulse`.
 - On your own when state changes: a step completes or fails, a unit starts or
   finishes, a PR is raised or merged, or you need the user.
 - Not on a timer, and not when nothing changed. If the user asks and nothing
@@ -178,8 +180,8 @@ PULSE
   you leave it alone. It writes a new file and moves it into place, so a
   link left where the board goes is replaced, never followed.
 - **Run it as it is.** Its first line of output, `pulse-board: <path>`, is
-  where it wrote, and the cockpit mod reads the board from there: the
-  mod's own temporary folder is not the sandbox's. Keep the command whole,
+  where it wrote, and pulse's own pane (the cockpit) reads the board from
+  there: its temporary folder is not the sandbox's. Keep the command whole,
   and never echo that line yourself.
 - **Only the main conversation writes it.** A subagent shares the chat's id,
   so a board it wrote would stand as the chat's: when you are running as a
@@ -193,8 +195,9 @@ PULSE
 ## When the board has a pane
 
 After the `pulse-board:` line, the command prints `pane` when the file was
-written and this chat's pulse pane is on screen (the cockpit mod's record for the chat says its pane is
-up, whole or minimized, and the chat has not ended). The pane then shows the
+written and this chat's pulse pane (the cockpit) is on screen (the pane's
+record for the chat says it is up, whole or minimized, and the chat has not
+ended). The pane then shows the
 whole board, so the chat gets one line in its place, whether the board was
 asked for or printed on your own:
 
@@ -211,6 +214,22 @@ asked for or printed on your own:
 - When the user asks to see the board here ("print it here", "show the
   board in chat", "details" with no row named), print the whole board.
   Details of one row are answered as under Details on request.
+
+## The pane's flags
+
+`/pulse --open`, `--min` (or `--minimize`), `--hide`, `--all` and
+`--answer <number or answer>` work the pane, and the pane answers them
+itself, before you ever see them. If one reaches you, the pane is not
+running in this session (managed settings can keep its hooks off, or this
+Claude Code is older than the pane needs). Then:
+
+- `--open` or `--all`: one line, `The pulse pane is not running in this
+  session.`, then the whole board as usual.
+- `--hide`, `--min` or `--minimize`: that one line alone.
+- `--answer`: take what follows it as the user's own answer to the board's
+  question, and go on as for any answer of theirs.
+
+Never try to open the pane another way.
 
 ## Where the state comes from
 
