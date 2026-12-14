@@ -1,13 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 
 import { BUSY, PANE, TYPED, command, paneOn } from './draw'
-import { REPO, START, TURN, host } from './host'
+import { CLOSED, REPO, START, TURN, host } from './host'
 
 // The band's refresh: one press asks the model for the board again, as the
 // person's own prompt, between turns only. Invented names only: this
 // repository is public.
 
-const REFRESH = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'cockpit', asUser: true } }
+const REFRESH = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'pulse', asUser: true } }
 const ASKING = 'Asking for a board…'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
 const MISSED =
@@ -26,7 +26,7 @@ const press = async ($: Engine) => {
   }
 }
 
-test('a press after a turn ends sends the ask for the board, as the person', async ($, on) => {
+test('a press after a turn ends sends the ask for the board, as the person', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
@@ -51,7 +51,7 @@ test('a press after a turn ends sends the ask for the board, as the person', asy
   expect(prompts).toEqual([REFRESH, REFRESH])
 })
 
-test('a double press sends one prompt, however close the presses', async ($, on) => {
+test('a double press sends one prompt, however close the presses', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
@@ -68,7 +68,7 @@ test('a double press sends one prompt, however close the presses', async ($, on)
   expect(prompts).toEqual([REFRESH])
 })
 
-test('a press while a turn runs does nothing, and nothing is sent when it ends', async ($, on) => {
+test('a press while a turn runs does nothing, and nothing is sent when it ends', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
@@ -106,7 +106,7 @@ test('a press while a turn runs does nothing, and nothing is sent when it ends',
   expect(prompts).toEqual([{ text: 'carry on', origin: TYPED }])
 })
 
-test('a subagent turn neither greys the refresh nor frees it', async ($, on) => {
+test('a subagent turn neither greys the refresh nor frees it', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
   await $.turn.start({ text: 'x', turnId: 't2', agentId: 'a1' })
@@ -119,7 +119,7 @@ test('a subagent turn neither greys the refresh nor frees it', async ($, on) => 
   expect(prompts).toEqual([REFRESH])
 })
 
-test('with no board yet the refresh is there, and a press says a board is asked for', async ($, on) => {
+test('with no board yet the refresh is there, and a press says a board is asked for', CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: undefined })
   await $.session.start(START)
   await clock.settle()
@@ -137,7 +137,7 @@ test('with no board yet the refresh is there, and a press says a board is asked 
   expect((await paneOn($)).refresh).toBe('refresh')
 })
 
-test('a send the session refuses frees the refresh, and a refusal once still sends once', async ($, on) => {
+test('a send the session refuses frees the refresh, and a refusal once still sends once', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined, isDeaf: true })
   await $.session.start(START)
   await clock.settle()
@@ -158,7 +158,7 @@ test('a send the session refuses frees the refresh, and a refusal once still sen
   expect(prompts).toHaveLength(1)
 })
 
-test('a refresh is the person prompt: it closes the question, and the board printed back asks it again', async ($, on) => {
+test('a refresh is the person prompt: it closes the question, and the board printed back asks it again', CLOSED, async ($, on) => {
   const { says } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
   expect((await paneOn($)).lines).toContain(QUESTION)
@@ -173,7 +173,7 @@ test('a refresh is the person prompt: it closes the question, and the board prin
   expect((await paneOn($)).lines).toContain(QUESTION)
 })
 
-test('the refresh is not drawn minimized, in the all-chats view or as a widget', async ($, on) => {
+test('the refresh is not drawn minimized, in the all-chats view or as a widget', CLOSED, async ($, on) => {
   host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
   await command($)
@@ -189,7 +189,7 @@ test('the refresh is not drawn minimized, in the all-chats view or as a widget',
   await ui.unmount()
 })
 
-test('an answer and a refresh pressed together send one prompt, and nothing is queued', async ($, on) => {
+test('an answer and a refresh pressed together send one prompt, and nothing is queued', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
@@ -201,7 +201,7 @@ test('an answer and a refresh pressed together send one prompt, and nothing is q
   expect(prompts).toEqual([REFRESH])
 })
 
-test("a refresh does nothing while /cockpit's own ask for a board is out", async ($, on) => {
+test("a refresh does nothing while /cockpit's own ask for a board is out", CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: undefined })
   await $.session.start(START)
   await clock.settle()

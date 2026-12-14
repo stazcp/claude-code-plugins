@@ -1,30 +1,33 @@
-# cockpit × recon: feature spec
+# pulse × recon: feature spec
 
 Status: draft. This is the agreed direction; the details are open.
 
-**Naming:** cockpit (`/cockpit`) was called pulse-live before 0.8.0; `/pulse-live` stays as an alias for one release. Data
-paths (`~/.claude/pulse/…`, the board files) do not change. Cockpit acts on one chat; recon observes all of them. The source of truth for current fields is
-`plugins/cockpit/types/index.d.ts`. Anything marked **planned** does not exist yet.
+**Naming:** from 0.9.0 the pane and its engine are part of the `pulse` plugin, next to the board skill. They were
+the cockpit plugin in 0.8.x (`/cockpit`) and pulse-live before that; `/cockpit` and `/pulse-live` stay as aliases for
+one release, and `/pulse --open`, `--min`, `--hide`, `--all` and `--answer` are the controls now. The pane itself is
+still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`). pulse acts on
+one chat; recon observes all of them. The source of truth for current fields is `plugins/pulse/types/index.d.ts`.
+Anything marked **planned** does not exist yet.
 
 ## Roles
 
-| | cockpit | recon |
+| | pulse | recon |
 |---|---|---|
 | What it is | The engine for each chat: a Claude Code mod running in every chat where it is enabled, whether or not its pane is open | The observatory: a local web UI over every chat |
 | Owns | Collecting and working out the state of one chat right now: status, title, usage, board, subagents, worktrees, branch and PR | Everything across chats or over time: history, totals, trends, alerts |
 | Actions | Yes, on its own chat only (answer Needs you, refresh the board, …) | None. Read-only by design: no login, no protection against other sites triggering actions, no channel back into chats |
 | Views | Its own pane in the terminal | The web page |
 
-Rule of thumb: **one chat, right now → cockpit. Across chats or over time → recon.**
-recon must not recompute what cockpit already writes (titles, usage, status, sorting). It reads them.
+Rule of thumb: **one chat, right now → pulse. Across chats or over time → recon.**
+recon must not recompute what pulse already writes (titles, usage, status, sorting). It reads them.
 
 ## The contract: the per-chat record
 
-- Path: `~/.claude/pulse/sessions/<sessionId>.json`, one file per chat, written by cockpit.
+- Path: `~/.claude/pulse/sessions/<sessionId>.json`, one file per chat, written by pulse.
 - The board itself lives elsewhere (`$TMPDIR/pulse/<sessionId>.json`, falling back to the cache folder); the record is what recon reads.
 - **Changes only add things.** Fields and sections are added, never renamed or removed, within `v: 1`. recon must ignore
-  anything it does not know. A breaking change means `v: 2`, and cockpit writes both versions for one release.
-- Nothing has to ship in lockstep. A new cockpit feature must never break recon, and recon catching up is optional.
+  anything it does not know. A breaking change means `v: 2`, and pulse writes both versions for one release.
+- Nothing has to ship in lockstep. A new pulse feature must never break recon, and recon catching up is optional.
 
 ### Fields today
 
@@ -32,9 +35,34 @@ Already in the record (see `types/index.d.ts`): session id, cwd, title (`name`),
 pane state, `endedAt`, and `usage` (context % and cost from `$.session.usage()`). recon currently ignores `name` and
 `usage`. It should read them first and fall back to its transcript parsing only when they are missing.
 
+`usage` also says when it was taken and what its cost counts from (both from pulse 0.9.0):
+
+- `usage.at`: when the reading was taken, as an ISO time. recon uses the transcript's context reading when the
+  record's is older than it, and the record's otherwise, comparing the two times exactly.
+- `usage.since`: when the session the figures count from began, as an ISO time (the engine's
+  `$.session.usage().startedAt`). `usage.costUsd` is the engine's figure from then on, not the whole chat's: a chat
+  resumed in a new process may start its cost over. (On build 2.1.346 a `claude --resume` kept both the first
+  launch's `startedAt` and its cost, so whether it starts over depends on the build; `since` says which.)
+- recon takes whole-chat cost, and cost per model, from the transcripts, never by adding up `costUsd` across runs.
+
+### Resume command (recon)
+
+recon shows, per chat, a resume command to copy, and never runs it:
+
+```sh
+cd '<cwd>' && claude --resume <sessionId>
+```
+
+- `<cwd>` is the record's `cwd`, single-quoted, a `'` in it written as `'\''`. recon offers no command for a `cwd`
+  that holds a backslash: fish reads `\'` inside single quotes differently from bash and zsh.
+- `<sessionId>` is offered only when it is UUID-shaped, so an id that starts with `-` can never paste as a flag.
+- When the chat is still live elsewhere (its record has no `endedAt`, or `claude agents --json` lists it), recon
+  shows a warning beside the command: resuming it here while it is open in another terminal makes two processes
+  write one transcript.
+
 ### Sections (planned)
 
-cockpit will write everything its panel shows as a list of generic sections, so recon can show any of them
+pulse will write everything its panel shows as a list of generic sections, so recon can show any of them
 without new code:
 
 ```json
@@ -50,11 +78,11 @@ without new code:
 - A section is `{ id, title, text? , rows? , at? }`, where `at` is when it was last computed.
 - **recon renders unknown section ids with one generic renderer** (title, then rows). "Enabling" a feature in recon
   means adding a custom view for its id (charts, links, history). Until then the generic view covers it.
-- cockpit collects these on its own throttle (about 5 s), whether or not its pane is open.
+- pulse collects these on its own throttle (about 5 s), whether or not its pane is open.
 
 ### Events for history (planned)
 
-recon's observability needs facts with times, not just the latest state. cockpit will append them to the record (or a
+recon's observability needs facts with times, not just the latest state. pulse will append them to the record (or a
 sibling `<sessionId>.events.jsonl`; open question), one per change:
 
 | Event | Fields | Feeds |
@@ -65,9 +93,9 @@ sibling `<sessionId>.events.jsonl`; open question), one per change:
 | `pr.opened` / `pr.merged` | at, url | delivery |
 | `compact` | at, context % before | context health |
 
-## Chat switcher (cockpit only; proposed, feasibility being checked)
+## Chat switcher (pulse only; proposed, feasibility being checked)
 
-One terminal as the main UI: pick a chat in cockpit's all-chats list and this terminal resumes it, or start a new
+One terminal as the main UI: pick a chat in pulse's all-chats list and this terminal resumes it, or start a new
 chat in a repo, or end an idle one. recon never does this; it is read-only.
 
 - **Each chat in the list shows where it runs:** here, open in another terminal, or ended. It also shows whether it
@@ -91,11 +119,11 @@ Feasibility (engine build 2.1.341):
   idle. Loading a chat that is still open elsewhere is undocumented, and two processes would write one transcript.
   So end it first (after the warning above), and never load it while it is still live.
 
-## Follow-up: subagents of other chats, swarm-safe (cockpit; planned)
+## Follow-up: subagents of other chats, swarm-safe (pulse; planned)
 
 In the all-chats view, show what each chat's subagents are doing, without a 100-agent swarm taking over the window.
 
-- **Data:** each chat's cockpit already writes its own `agents` section into its record (see Sections), so the
+- **Data:** each chat's pulse already writes its own `agents` section into its record (see Sections), so the
   all-chats view reads other chats' records. No new engine API is needed.
 - **Collapsed by default:** one line per chat with counts by state, e.g. `▶ 37  ✔ 58  ✖ 2  ◆ 1`, plus the biggest
   group by type or tier (`tier-fast ×40`).
@@ -119,11 +147,11 @@ Ranked; start with the first three.
 
 ## Fallback
 
-Chats where cockpit never ran (plugin off, older chats, or a managed laptop whose policy blocks the mod) have no
+Chats where pulse's mod never ran (plugin off, older chats, or a managed laptop whose policy blocks the mod) have no
 record or a thin one. recon keeps its transcript reading for those, and only for those.
 
 ## Open questions
 
 - Events in the record, or in a sibling `.events.jsonl` file? (A sibling keeps the record small.)
 - How long records and events are kept, and who prunes them.
-- Whether cockpit can see per-subagent cost, or recon must keep reading the subagent transcripts for it.
+- Whether pulse can see per-subagent cost, or recon must keep reading the subagent transcripts for it.

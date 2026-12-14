@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { chatOf, chatsOf, paneOf, sortChats } from '../hooks/lines'
-import { BOARD, CWD, FILE, NOON, REPO, SESSION, START, TURN, host } from './host'
+import { BOARD, CLOSED, CWD, FILE, NOON, REPO, SESSION, START, TURN, host } from './host'
 import { PANE, command, paneOn } from './draw'
 
 // The pane as a command panel: the board's summary, the agents out and what
@@ -49,7 +49,7 @@ const section = (lines: readonly string[], label: string) => {
 /** How many `git status` the mod ran, wherever. */
 const statuses = (asked: (program: string) => number, before: number) => asked('git') - before
 
-test('the board summary shows in at most two lines under the strip', async ($, on) => {
+test('the board summary shows in at most two lines under the strip', CLOSED, async ($, on) => {
   const long = `${SUMMARY} ${'And then a good deal more that does not fit. '.repeat(4)}`
   const { world } = host($, on, { ...REPO, agents: [], board: JSON.stringify({ ...BOARD, summary: SUMMARY }) })
   await $.session.start(START)
@@ -77,7 +77,7 @@ test('the board summary shows in at most two lines under the strip', async ($, o
   expect((await paneOn($, { placement: 'inline' })).lines.join('\n')).not.toContain('Reworking')
 })
 
-test('the agents out each show their type, what they do, their time out and their latest tool', async ($, on) => {
+test('the agents out each show their type, what they do, their time out and their latest tool', CLOSED, async ($, on) => {
   host($, on, WORLD)
   await $.session.start(START)
   await command($)
@@ -91,7 +91,7 @@ test('the agents out each show their type, what they do, their time out and thei
   expect(lines[1]).toBe('feat/search │ 2 changed │ 2 ahead │ #12 ✔2/4 │ board 2m old')
 })
 
-test('an agent leaves the list once it is done, and with none out the section goes', async ($, on) => {
+test('an agent leaves the list once it is done, and with none out the section goes', CLOSED, async ($, on) => {
   const { clock, world } = host($, on, WORLD)
   await $.session.start(START)
   await command($)
@@ -107,7 +107,7 @@ test('an agent leaves the list once it is done, and with none out the section go
   expect((await paneOn($)).lines.some(line => line.startsWith('─ Agents'))).toBe(false)
 })
 
-test("a running agent's latest tool is read at most every few seconds, and only while the whole board is up", async ($, on) => {
+test("a running agent's latest tool is read at most every few seconds, and only while the whole board is up", CLOSED, async ($, on) => {
   const { clock, looked } = host($, on, WORLD)
   await $.session.start(START)
   // Not while the pane is hidden.
@@ -138,7 +138,7 @@ test("a running agent's latest tool is read at most every few seconds, and only 
   expect(looked()).toHaveLength(seen)
 })
 
-test('the worktrees are the chat’s own and its agents’, one each, read at turn end and when the agents change', async ($, on) => {
+test('the worktrees are the chat’s own and its agents’, one each, read at turn end and when the agents change', CLOSED, async ($, on) => {
   const { asked, clock, world } = host($, on, WORLD)
   await $.session.start(START)
   const before = asked('git')
@@ -169,7 +169,7 @@ test('the worktrees are the chat’s own and its agents’, one each, read at tu
   expect((await paneOn($)).lines.some(line => line.startsWith('─ Worktrees'))).toBe(false)
 })
 
-test('sections with nothing to show are left out, and every line fits at 40 columns', async ($, on) => {
+test('sections with nothing to show are left out, and every line fits at 40 columns', CLOSED, async ($, on) => {
   const { world } = host($, on, { ...REPO, agents: [], status: undefined, board: undefined, loose: JSON.stringify(BOARD) })
   await $.session.start(START)
   await command($)
@@ -217,7 +217,7 @@ test('at 40 columns the pane lays every table out within them, before any line i
   for (const line of laid) expect([...line.spans.map(span => span.text).join('')].length).toBeLessThanOrEqual(40)
 })
 
-test('minimized, the pane counts the agents out and lists none', async ($, on) => {
+test('minimized, the pane counts the agents out and lists none', CLOSED, async ($, on) => {
   host($, on, WORLD)
   await $.session.start(START)
   await command($)
@@ -243,7 +243,7 @@ const recordOf = (sessionId: string, at: string, more: Record<string, unknown> =
   })
 const fileOf = (sessionId: string) => FILE.replace(SESSION, sessionId)
 
-test('`a` shows every live chat of the last week, sorted as recon sorts them, and again goes back', async ($, on) => {
+test('`a` shows every live chat of the last week, sorted as recon sorts them, and again goes back', CLOSED, async ($, on) => {
   const { writes } = host($, on, { ...WORLD, agents: [] })
   const ago = (ms: number) => new Date(NOON - ms).toISOString()
   writes.set(fileOf('s-idle'), recordOf('s-idle', ago(2 * 60 * MINUTE), { name: 'CSV export', usage: { contextPercent: 12 } }))
@@ -369,7 +369,7 @@ test('narrow, a chat row cuts its context fill first and keeps its question', ()
   expect(text).toBe('› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or…')
 })
 
-test('the all-chats view reads a record again only when its file has changed, and skips one too big to be one', async ($, on) => {
+test('the all-chats view reads a record again only when its file has changed, and skips one too big to be one', CLOSED, async ($, on) => {
   const { writes, world, clock, reads } = host($, on, { ...WORLD, agents: [] })
   const ago = (ms: number) => new Date(NOON - ms).toISOString()
   const idle = fileOf('s-idle')
@@ -405,7 +405,7 @@ test("another chat's record cannot draw a fractional or endless agent count, or 
   expect(chatOf(JSON.parse(recordOf('s', at, { name: 'Bill\u202eing\u2066 x\u2069' })))?.title).toBe('Bill ing x')
 })
 
-test('the all-chats view keeps its way back when the pane narrows, and hiding the pane leaves it', async ($, on) => {
+test('the all-chats view keeps its way back when the pane narrows, and hiding the pane leaves it', CLOSED, async ($, on) => {
   host($, on, { ...WORLD, agents: [] })
   await $.session.start(START)
   await command($)

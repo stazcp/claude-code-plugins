@@ -40,16 +40,25 @@ const NO_PR = /no pull requests found/i
 const UNCOUNTED = new Set(['SKIPPED', 'NEUTRAL'])
 // An agent in one of these is still out; `idle` and the ended ones are not.
 const OUT = new Set(['pending', 'running', 'waiting'])
-// `/cockpit` and the pane it shows, minimizes and hides, which holds the board.
+// The pulse skill's own command, as the engine names it whether `/pulse` or
+// `/pulse:pulse` was typed. The engine refuses this mod `/pulse` (the skill
+// holds it), so it hooks the skill's run instead: a pane flag is answered
+// here, and runs no skill and no model turn; anything else, `-r` included,
+// goes on to the skill, which prints the board.
+const SKILL_COMMAND = 'pulse:pulse'
+// The pane's own command before 0.9.0, when it was the cockpit plugin's, and
+// its name before that: each still works the pane, for one release.
 const COMMAND = 'cockpit'
-// What this mod was called before 0.8.0, kept as another name for `/cockpit`
-// for one release so a habit, or a note that says `/cockpit`, still works.
 const ALIAS = 'pulse-live'
 const PANE = 'cockpit'
 const TITLE = 'Cockpit'
 const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
 // `/cockpit answer <which>`: the answer by its number or its own words.
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
+// `/pulse --open`, `--min`, `--hide`, `--all`, `--answer <which>`: the pane's
+// controls. Only a line that is one of these whole is the pane's.
+const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer)(?:\s+(.*?))?\s*$/i
+const FLAG_USAGE = 'Usage: /pulse --open, --min, --hide, --all, or --answer <number or answer>; /pulse alone prints the board.'
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
 // The band the pane's head sits on: the theme's own fill for the person's
@@ -74,18 +83,13 @@ const BUSY = 'No board yet, and a turn is running: ask for /pulse once it ends.'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
 const MISSED =
   'Asked for a board, and none came back. Pulse 0.4.0 or later writes one where this pane reads it: check it is installed and its Bash call allowed, then ask for /pulse.'
-const CUT = 'Asked for a board, but the turn ended before one came: open the pane again to ask again.'
+const CUT = 'Asked for a board, but the turn ended before one came: /pulse asks again.'
 // The consent a press of the band's refresh sends `ASK` with.
 const REFRESHED = 'Pressed refresh on the pulse board, which asks for the board again'
 // How often an open pane looks for a board written since the record was: a
 // board printed mid-turn shows without waiting for the turn to end. Reading
 // only; nothing is ever sent on the clock's account.
 const POLL_MS = 3_000
-// An orc session: one run as orc's agent (`claude --agent orc:orchestrator`),
-// or one where orc's skill was loaded (`/orc`). Its pane opens on its own.
-const ORC_AGENT = 'orc:orchestrator'
-const isOrcSkill = (skill: string, plugin?: string) =>
-  skill === 'orc:orc' || (skill === 'orc' && plugin === 'orc')
 // A chat id as the pulse skill takes one into a file name; any other is none.
 const SAFE_ID = /^[A-Za-z0-9_-]+$/
 // What marks the pulse skill's own Bash call: the heredoc its board rides in,
@@ -100,13 +104,13 @@ const BOARD_LINE = /^pulse-board: (\/[^\n]*)$/m
 // link, with no group or other write bit and no access list (`+`); `@`
 // (attributes) and `.` (a security context) give no one else a way in.
 const OWN_DIR = /^d....[^w]..[^w].[.@]?$/
-// The tools whose calls are watched: the pulse skill's Bash, what a subagent
-// writes a file with, and the Skill tool, which loads orc's skill. A hook that
+// The tools whose calls are watched: the pulse skill's Bash, and what a
+// subagent writes a file with. A hook that
 // may hear a tool turns off, for that tool, a web fetch's or search's move to
 // the background and a served call's live output, so every other tool is left
 // unheard.
 // Spelled out, so the engine reads the matcher as these tools and no others.
-const WATCHED = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'Skill'] as const
+const WATCHED = ['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit'] as const
 // Prompts the engine says the person sent: their Enter at the prompt, their
 // Remote Control client, the SDK host's own turn (the desktop app's typed
 // prompt), their ping from Slack. Only these, and a plugin's sent as theirs,
@@ -132,33 +136,31 @@ const WEEK_MS = 7 * 86_400_000
 // The most of a chat's record the all-chats view reads; a bigger file is no record.
 const RECORD_BYTES = 1_000_000
 
-const prCache = atom({ plugin: 'cockpit', key: 'prCache' } as const, {} as PrCache, {
+const prCache = atom({ plugin: 'pulse', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
 })
 // This chat's record as last written: what the row and the pane draw. None
 // until the first write, and none where nothing is written (a hosted session).
-const kept = atom({ plugin: 'cockpit', key: 'record' } as const, null as PulseRecord | null, {
+const kept = atom({ plugin: 'pulse', key: 'record' } as const, null as PulseRecord | null, {
   shape: 'record-1',
 })
 // How the pane stands: whole, minimized, or not up. The row is drawn only
 // while it is not up, so nothing is on screen twice.
-const view = atom({ plugin: 'cockpit', key: 'view' } as const, 'closed' as View)
+const view = atom({ plugin: 'pulse', key: 'view' } as const, 'closed' as View)
 // True while a turn of the main conversation runs: no answer is sent then.
-const isWorking = atom({ plugin: 'cockpit', key: 'isWorking' } as const, false)
+const isWorking = atom({ plugin: 'pulse', key: 'isWorking' } as const, false)
 // What became of the board's question: the answer sent for it, or why a
 // press sent none. It names the question, so another question starts clean.
-const answered = atom({ plugin: 'cockpit', key: 'answered' } as const, null as Answered | null, {
+const answered = atom({ plugin: 'pulse', key: 'answered' } as const, null as Answered | null, {
   shape: 'answered-1',
 })
 // What became of the ask for a board `/cockpit` made, while the chat has
 // none: a line for the pane. None once a board is in the record.
-const asking = atom({ plugin: 'cockpit', key: 'asking' } as const, null as string | null)
-// The chat whose pane is the person's from now on: opened once on its own in
-// an orc session, or already opened or closed by the person. Never opened on
-// its own again for that chat, so a pane they closed stays closed.
-const autoOpened = atom({ plugin: 'cockpit', key: 'autoOpened' } as const, null as string | null)
-// The chat in which orc's skill was loaded.
-const orcSkill = atom({ plugin: 'cockpit', key: 'orcSkill' } as const, null as string | null)
+const asking = atom({ plugin: 'pulse', key: 'asking' } as const, null as string | null)
+// The chat whose pane is the person's from now on: opened once on its own,
+// or already opened or closed by the person. Never opened on its own again
+// for that chat, so a pane they closed stays closed.
+const autoOpened = atom({ plugin: 'pulse', key: 'autoOpened' } as const, null as string | null)
 // What keeps a stale question off screen. A board's question is shown only
 // while all three agree: the chat's main conversation wrote that very board
 // (`vouched`), in its own pulse Bash call, after the person's last prompt
@@ -166,34 +168,34 @@ const orcSkill = atom({ plugin: 'cockpit', key: 'orcSkill' } as const, null as s
 // Anything else, including a board this process never saw written, shows
 // with no question.
 const prompted = atom(
-  { plugin: 'cockpit', key: 'prompted' } as const,
+  { plugin: 'pulse', key: 'prompted' } as const,
   null as { sessionId: string; at: number } | null,
   { shape: 'prompted-1' },
 )
 const vouched = atom(
-  { plugin: 'cockpit', key: 'vouched' } as const,
+  { plugin: 'pulse', key: 'vouched' } as const,
   null as { sessionId: string; text: string; at: number } | null,
   { shape: 'vouched-1' },
 )
 const foreign = atom(
-  { plugin: 'cockpit', key: 'foreign' } as const,
+  { plugin: 'pulse', key: 'foreign' } as const,
   null as { sessionId: string; texts: string[] } | null,
   { shape: 'foreign-1' },
 )
 // What the open pane lists beside the board: this chat's agents out, the
 // worktrees it and they work in, and, in the all-chats view, every chat.
-const agentsNow = atom({ plugin: 'cockpit', key: 'agents' } as const, null as Agents | null, {
+const agentsNow = atom({ plugin: 'pulse', key: 'agents' } as const, null as Agents | null, {
   shape: 'agents-1',
 })
-const trees = atom({ plugin: 'cockpit', key: 'worktrees' } as const, null as Worktrees | null, {
+const trees = atom({ plugin: 'pulse', key: 'worktrees' } as const, null as Worktrees | null, {
   shape: 'worktrees-1',
 })
-const chats = atom({ plugin: 'cockpit', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
-const panel = atom({ plugin: 'cockpit', key: 'panel' } as const, 'board' as Panel)
+const chats = atom({ plugin: 'pulse', key: 'chats' } as const, null as Chats | null, { shape: 'chats-1' })
+const panel = atom({ plugin: 'pulse', key: 'panel' } as const, 'board' as Panel)
 // The refresh press whose prompt is on its way in, by its number; none
 // between. Taken before anything else, so of two presses one sends; given
 // up when the prompt is in or the turn ends, or the send failed.
-const refreshing = atom({ plugin: 'cockpit', key: 'refreshing' } as const, null as number | null)
+const refreshing = atom({ plugin: 'pulse', key: 'refreshing' } as const, null as number | null)
 // The number the next refresh press takes.
 let presses = 0
 // This mod's prompts on their way in now (`submitAs`).
@@ -223,12 +225,35 @@ const usageOf = (figures: {
   return Object.keys(usage).length === 0 ? undefined : usage
 }
 
-/** The engine's usage figures now; none from an engine that has no such call. */
-const usageNow = ($: EngineInterface) =>
-  Promise.resolve()
+/**
+ * The engine's usage figures now, with when they were read (`at`) and when
+ * the session they count from began (`since`, the engine's `startedAt`);
+ * none from an engine that has no such call, or has neither figure.
+ */
+const usageNow = async ($: EngineInterface): Promise<Usage | undefined> => {
+  const figures = await Promise.resolve()
     .then(() => $.session.usage())
-    .then(usageOf)
     .catch(() => undefined)
+  const usage = figures === undefined ? undefined : usageOf(figures)
+  if (usage === undefined) return undefined
+  const at = await $.clock.now().catch(() => undefined)
+  const { startedAt } = figures as { startedAt?: unknown }
+  const isTime = (ms: unknown): ms is number => typeof ms === 'number' && Number.isFinite(ms) && ms > 0
+
+  return {
+    ...usage,
+    ...(isTime(startedAt) ? { since: new Date(startedAt).toISOString() } : {}),
+    ...(isTime(at) ? { at: new Date(at).toISOString() } : {}),
+  }
+}
+
+/** The figures of a usage, without when they were read: what a new reading is compared by. */
+const figuresOf = (usage: Usage | undefined) => {
+  if (usage === undefined) return undefined
+  const { at: _at, since: _since, ...figures } = usage
+
+  return Object.keys(figures).length === 0 ? undefined : figures
+}
 
 /** A command's stdout, or undefined when it failed, timed out or is not there. */
 const run = async (
@@ -633,6 +658,32 @@ let writing: Promise<unknown> = Promise.resolve()
 // The chat that last ended in this process, whose record is closed: nothing
 // still on its way (a rewrite waiting on `gh`, say) is to open it again.
 let ended: string | undefined
+// Whether the pane opens on its own, once per chat: the `openPane` option.
+let isAutoOpen = true
+// The Claude Code the cockpit is built for. On an older one that still loads
+// this module (pulse states no engines floor, so its skill installs on any),
+// the cockpit stays off: no command, no row, no pane, no record, and
+// `/pulse`'s flags go on to the skill, which says the pane is not here.
+const FLOOR = [2, 1, 332] as const
+// The engine's answer, asked once per load: a write can come before
+// `session.start` has asked, and waits on it.
+let fits: Promise<boolean> | undefined
+
+/** Whether the cockpit is off here: asked of the engine once per load, and waited on by every hook. */
+const isOffNow = async ($: EngineInterface) => !(await (fits ??= engineFits($)))
+
+/** Whether this engine is at least `FLOOR`; an engine that cannot say is not. */
+const engineFits = async ($: EngineInterface) => {
+  const said = await Promise.resolve()
+    .then(() => $.session.version())
+    .catch(() => undefined)
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(said?.base ?? said?.version ?? '')
+  if (parts === null) return false
+  const [major, minor, patch] = parts.slice(1).map(Number) as [number, number, number]
+  const [a, b, c] = FLOOR
+
+  return major !== a ? major > a : minor !== b ? minor > b : patch >= c
+}
 // Where the last record looked for its chat's board, for the open pane to look again.
 let boardAt: { sessionId: string; paths: string[] } | undefined
 // The board file the chat's main conversation last said it wrote, under its
@@ -801,7 +852,7 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
 }
 
 const queued = ($: EngineInterface, turn?: Auto['turn'], only?: string) => {
-  const next = writing.then(() => write($, turn, only))
+  const next = writing.then(async () => ((await (fits ??= engineFits($))) ? write($, turn, only) : undefined))
   writing = next.catch(() => undefined)
 
   return next
@@ -814,6 +865,7 @@ const queued = ($: EngineInterface, turn?: Auto['turn'], only?: string) => {
  */
 const end = ($: EngineInterface, sessionId: string, isEnd = true) => {
   const next = writing.then(async () => {
+    if (!(await (fits ??= engineFits($)))) return
     const [home, at] = await Promise.all([$.env.get('HOME'), $.clock.now()])
     if (home === undefined || home === '') return
     const file = recordOf(home, sessionId)
@@ -1121,21 +1173,16 @@ const settle = async ($: EngineInterface) => {
 }
 
 /**
- * In an orc session, opens the pane once per chat, as `/cockpit` does but
- * asking for no board: nothing is sent that the person did not send. A pane
+ * Opens the pane once per chat, unless the `openPane` option is off, as
+ * `/pulse --open` does: nothing is sent that the person did not send. A pane
  * no surface draws yet stays open in the engine, and is taken as shown at the
  * first turn a surface draws it. Never again once it has been shown, or once
  * the person has opened or closed it, so a closed pane stays closed.
  */
 const autoOpen = async ($: EngineInterface) => {
-  const [sessionId, done, skilled, info] = await Promise.all([
-    $.session.id(),
-    read($, autoOpened),
-    read($, orcSkill),
-    $.session.info(),
-  ])
+  if (!isAutoOpen || !(await (fits ??= engineFits($)))) return
+  const [sessionId, done] = await Promise.all([$.session.id(), read($, autoOpened)])
   if (done === sessionId || sessionId === ended) return
-  if (info.agentType !== ORC_AGENT && skilled !== sessionId) return
   const up = (await $.ui.panes()).find(pane => pane.id === PANE)
   const isPlaced = up === undefined ? (await $.ui.open({ id: PANE, title: TITLE })).isPlaced : up.isPlaced
   if (!isPlaced) return
@@ -1143,14 +1190,6 @@ const autoOpen = async ($: EngineInterface) => {
   // A pane already up as the person left it (minimized, say) stays as it is.
   if ((await read($, view)) === 'closed') await show($, 'full')
 }
-
-/** Orc's skill was loaded in this chat: it is an orc session, and its pane opens. */
-const orcLoaded = ($: EngineInterface) =>
-  $.session
-    .id()
-    .then(sessionId => update($, orcSkill, () => sessionId))
-    .then(() => autoOpen($))
-    .catch(() => undefined)
 
 /**
  * True while a turn of the main conversation runs, by its own start and end.
@@ -1376,6 +1415,77 @@ const refreshBoard = async ($: EngineInterface) => {
   }
 }
 
+/** Whether a prompt is one of the pane's own commands, not a word to the model. */
+const isPaneCommand = (command: { name: string; args: string } | undefined) =>
+  command !== undefined && (command.name === COMMAND || (command.name === SKILL_COMMAND && FLAGS.test(command.args)))
+
+/** The pane as the engine lists it now, and whether it is on screen. */
+const paneNow = async ($: EngineInterface) => {
+  const up = (await $.ui.panes()).find(pane => pane.id === PANE)
+
+  return { up, isSeen: up !== undefined && up.isShown && up.isPlaced }
+}
+
+/**
+ * `/pulse --open` (`full`) and `--min` (`compact`): shows the pane that way,
+ * opening it when it is not up and bringing it to the front when it is up
+ * but unseen. Asks the model for nothing: with no board yet, `/pulse`
+ * prints one into it.
+ */
+const openPane = async ($: EngineInterface, next: 'full' | 'compact') => {
+  const { up, isSeen } = await paneNow($)
+  const was = await read($, view)
+  if (isSeen && was === next) return next === 'full' ? 'Cockpit already open.' : 'Cockpit already minimized.'
+  if (!isSeen) {
+    // An open pane is not brought forward by opening it again: closed first.
+    if (up !== undefined) await $.ui.close({ id: PANE })
+    const opened = await $.ui.open({ id: PANE, title: TITLE })
+    if (!opened.isPlaced) {
+      await show($, 'closed')
+
+      return `Cockpit opened, but nothing draws it here yet: ${opened.reason}`
+    }
+  }
+  await show($, next)
+  if (next === 'compact') return 'Cockpit minimized. /pulse --open shows it whole, /pulse --hide hides it.'
+  const held = await read($, kept)
+
+  return held?.board === undefined ? 'Cockpit shown. /pulse prints a board into it.' : 'Cockpit shown.'
+}
+
+/** `/pulse --hide`: takes the pane down; the row above the prompt comes back. */
+const hidePane = async ($: EngineInterface) => {
+  const { up } = await paneNow($)
+  if (up === undefined) {
+    await show($, 'closed')
+
+    return 'Cockpit is not shown. /pulse --open shows it.'
+  }
+  await $.ui.close({ id: PANE })
+  await show($, 'closed')
+
+  return 'Cockpit hidden. /pulse --open shows it.'
+}
+
+/**
+ * `/pulse --all`: the pane's `a`. Turns the pane's body to every live chat,
+ * or back to this chat's board, and shows the pane whole for it.
+ */
+const toggleAll = async ($: EngineInterface) => {
+  const { isSeen } = await paneNow($)
+  const isAll = isSeen && (await read($, view)) === 'full' && (await read($, panel)) === 'all'
+  if (!isSeen || (await read($, view)) !== 'full') {
+    const opened = await openPane($, 'full')
+    if ((await read($, view)) !== 'full') return opened
+  }
+  await update($, panel, () => (isAll ? 'board' : 'all'))
+  if (isAll) await survey($).catch(() => undefined)
+  else await readChats($).catch(() => undefined)
+  track($)
+
+  return isAll ? "Cockpit shows this chat's board." : 'Cockpit shows every live chat. /pulse --all again for this one.'
+}
+
 /** A span's style as a Text takes it, with nothing left `undefined`. */
 const styleOf = ({ color, isDim, isBold }: Span) => ({
   ...(color === undefined ? {} : { color }),
@@ -1387,30 +1497,37 @@ const styleOf = ({ color, isDim, isBold }: Span) => ({
 // fails is skipped, so the session behaves the same with or without it. The
 // one thing it does is at the person's own press or command: it sends the
 // answer they picked, from those the board offers, as their next prompt.
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // The `openPane` option: on unless the person turned it off in /config.
+  isAutoOpen = (options as { openPane?: unknown } | undefined)?.openPane !== false
   // The process starting, or this mod loading: a chat opened here has its
   // record before its first turn. One begun by /clear gets it as its first
   // turn starts.
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    // Too old a Claude Code: the cockpit stays off, and the skill is all.
+    if (await isOffNow($)) return started
     // Whatever chat this is, the engine has just said it is live.
     ended = undefined
     // The command first, so a record that cannot be written costs no command.
-    // Its old name runs it too. Where that name is held (pulse-live itself
-    // still installed), the engine refuses the whole registration, so
-    // `/cockpit` is then registered alone. Both spelled out in full, so
-    // `claude plugin validate` reads every name this mod registers.
+    // `/pulse` itself is the skill's, which the engine will not let this mod
+    // register: its flags are heard on the skill's run (`command.run` below).
+    // `/cockpit` and `/pulse-live` are the pane's names from before 0.9.0,
+    // kept for one release. Where a name is held (the cockpit or pulse-live
+    // plugin itself still installed), the engine refuses the whole
+    // registration, so `/cockpit` is then tried alone. Both spelled out in
+    // full, so `claude plugin validate` reads every name this mod registers.
     await $.command
       .register({
         name: COMMAND,
-        description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
+        description: 'Old name for the pulse pane, kept for one release: /pulse --open, --min, --hide',
         argumentHint: '[answer <number or answer>]',
         aliases: [ALIAS],
       })
       .catch(() =>
         $.command.register({
           name: COMMAND,
-          description: 'Show the cockpit (the pulse board in a pane), minimize it, hide it; or answer its question',
+          description: 'Old name for the pulse pane, kept for one release: /pulse --open, --min, --hide',
           argumentHint: '[answer <number or answer>]',
         }),
       )
@@ -1447,6 +1564,8 @@ export const register: Register = on => {
   // However a chat ends (the person leaves, a /clear, a resume, the process
   // told to stop), its record says so.
   on('session.end', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (ENDS.includes(e.reason)) {
       ended = e.sessionId
       endSeq += 1
@@ -1519,8 +1638,37 @@ export const register: Register = on => {
     }
   }).catch(() => ({ text: 'Cockpit: that could not be done.' }))
 
+  // `/pulse` with one of the pane's flags works the pane here and now, and
+  // runs no skill: no model turn. Anything else typed after `/pulse` (none,
+  // `-r`, words) goes on to the skill, which prints the board. Where this
+  // hook does not run (managed settings, an older Claude Code), the flag
+  // reaches the skill, which says the pane is not here and prints the board.
+  on('command.run', { command: SKILL_COMMAND }, async ($, e, next) => {
+    const flag = (await isOffNow($)) ? null : FLAGS.exec(e.args)
+    if (flag === null) return next(e)
+    const name = (flag[1] ?? '').toLowerCase()
+    const rest = flag[2] === '' ? undefined : flag[2]
+    if (name === '--answer') {
+      if (rest === undefined) return { text: FLAG_USAGE }
+      const act = `Typed /pulse ${e.args.trim()}`
+
+      return { text: await send($, rest, { act, isHeld: true }) }
+    }
+    if (rest !== undefined) return { text: FLAG_USAGE }
+    // The person has the pane in hand: it is not opened on its own after this.
+    await settle($).catch(() => undefined)
+    if (name === '--hide') return { text: await hidePane($) }
+    if (name === '--all') return { text: await toggleAll($) }
+
+    return { text: await openPane($, name === '--open' ? 'full' : 'compact') }
+  }).catch(($, e, next) =>
+    next.called ? next(e) : { text: 'Pulse: the pane could not do that.' },
+  )
+
   // The person's own close, by the pane's mark or its key: the row comes back.
   on('ui.close', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (e.id === PANE) {
       // Not the mod's own unload: a reload keeps what the person did.
       if (e.origin?.kind !== 'unload') await settle($).catch(() => undefined)
@@ -1534,11 +1682,13 @@ export const register: Register = on => {
   // board's question: a typed answer is an answer too. Only a prompt known to
   // be theirs (`isTheirs`): not a notice the session got (an agent done, a
   // timer, a host's "finished a turn"), not one of no known origin, and not
-  // `/cockpit` itself. Only such a prompt is the last prompt a board must
+  // the pane's own commands (`/cockpit`, a `/pulse` pane flag). Only such a prompt is the last prompt a board must
   // be newer than (`prompted`), so a notice neither closes nor stales one.
   on('prompt.submit', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
-    if (isPerson && e.command?.name !== COMMAND) {
+    if (isPerson && !isPaneCommand(e.command)) {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
       void queued($).catch(() => undefined)
@@ -1550,14 +1700,6 @@ export const register: Register = on => {
     if ((done as { drop?: unknown }).drop === undefined && e.command === undefined) {
       await update($, refreshing, () => null).catch(() => undefined)
     }
-    // The person's own `/orc:orc`, heard whether or not `skill.prompt` is.
-    // Theirs as `isTheirs` says: one of no known origin, or a channel's,
-    // does not open the pane here (`skill.prompt` still does if it loads).
-    const isOrc = e.command !== undefined && isOrcSkill(e.command.name)
-    if (isPerson && isOrc && (done as { drop?: unknown }).drop === undefined) {
-      await orcLoaded($)
-    }
-
     return done
   })
 
@@ -1570,23 +1712,15 @@ export const register: Register = on => {
   // changed, with no main pulse call alongside, marks that board as not this
   // chat's. A pulse call that says
   // where it wrote the board is taken at its word for where, so the file is
-  // found wherever its `$TMPDIR` is. And the main conversation's Skill call
-  // that loads orc's skill makes the chat an orc session, as `skill.prompt`
-  // does where it is heard. Passes every call on unchanged, and runs it once.
+  // found wherever its `$TMPDIR` is. Passes every call on unchanged, and
+  // runs it once.
   on('tool.call', { tool: WATCHED }, async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     // Taken before anything is awaited: a chat that ends from here on ends
     // while the call runs.
     const ends = endSeq
     const isMain = e.agentId === undefined
-    if (e.tool === 'Skill') {
-      const done = await next(e)
-      const { skill } = e as { skill?: unknown }
-      if (isMain && isText(skill) && isOrcSkill(skill) && (done as { deny?: unknown }).deny === undefined) {
-        await orcLoaded($)
-      }
-
-      return done
-    }
     const command = (e as { command?: unknown }).command
     const isBash = e.tool === 'Bash' && typeof command === 'string' && PULSE_CALL.test(command)
     const isPulse = isMain && isBash
@@ -1665,6 +1799,8 @@ export const register: Register = on => {
   // The engine says the session has nothing running: no main turn is either,
   // so a turn end this mod missed holds nothing back.
   on('session.state', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const { status } = e as { status?: string }
     // `waiting` is a prompt waiting on the person (a permission prompt, say),
     // which can be in the middle of a turn: not idle.
@@ -1682,11 +1818,12 @@ export const register: Register = on => {
   // carry the figures there.
   try {
     on('session.measure', async ($, e, next) => {
+      if (await isOffNow($)) return next(e)
       const done = await next(e)
       if (!(e.changed ?? []).some(unit => unit === 'context' || unit === 'cost')) return done
       const [held, sessionId] = await Promise.all([read($, kept), $.session.id()])
       const usage = usageOf(e)
-      if (held?.sessionId === sessionId && JSON.stringify(held.usage) !== JSON.stringify(usage)) {
+      if (held?.sessionId === sessionId && JSON.stringify(figuresOf(held.usage)) !== JSON.stringify(usage)) {
         void queued($, undefined, sessionId).catch(() => undefined)
       }
 
@@ -1699,6 +1836,8 @@ export const register: Register = on => {
   // A turn of the main conversation begins: no answer is sent until it ends.
   // The record says so too, so a reader tells a running turn from an idle one.
   on('turn.start', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     if (e.agentId === undefined) {
       await update($, isWorking, () => true)
       await record($, 'working')
@@ -1709,20 +1848,10 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // Orc's skill loaded in this chat makes it an orc session: the pane opens.
-  // Managed settings can put a hook of their own ahead of this one that
-  // answers without passing it on, so the Skill tool's call and the person's
-  // own `/orc:orc` are heard too.
-  on('skill.prompt', async ($, e, next) => {
-    const done = await next(e)
-    // After the skill's own answer: a failure here is this mod's alone.
-    if (isOrcSkill(e.skill, e.pluginName)) await orcLoaded($)
-
-    return done
-  }).catch(($, e, next) => next(e))
-
   // The main conversation's turn end, never a subagent's.
   on('turn.complete', async ($, e, next) => {
+    // Below the floor the cockpit is off: the event goes on untouched.
+    if (await isOffNow($)) return next(e)
     const done = await next(e)
     if (e.agentId !== undefined) return done
     await update($, isWorking, () => false)
@@ -1754,7 +1883,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const held = await shownOf($)
     const isUp = (await read($, view)) !== 'closed'
-    if (e.props.hasSurvey || held === null || isUp) return next(e)
+    if (e.props.hasSurvey || held === null || isUp || (await isOffNow($))) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
     const width = Math.max(NARROW, e.props.bodyColumns)
@@ -1774,7 +1903,7 @@ export const register: Register = on => {
     )
   })
 
-  // The pane `/cockpit` opens: the board, sized to where the surface
+  // The pane (`/pulse --open`): the board, sized to where the surface
   // seated it. Beside the transcript it is whole; above the prompt, where
   // rows are scarce, its tables are cut to what matters now; minimized, it
   // is a few lines. As a widget (a minimized pane on the desktop app) it is

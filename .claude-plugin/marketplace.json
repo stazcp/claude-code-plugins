@@ -2,7 +2,7 @@
   "name": "staz",
   "owner": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
   "metadata": { "description": "Staz's Claude Code skills and agents." },
-  "renames": { "pulse-live": "cockpit" },
+  "renames": { "pulse-live": "pulse", "cockpit": "pulse" },
   "plugins": [
     {
       "name": "orc",
@@ -47,12 +47,7 @@
     {
       "name": "pulse",
       "source": "./plugins/pulse",
-      "description": "A compact markdown status board in the terminal for multi-step work: what is done, running, blocked, and the one thing that needs you. Replaces long prose progress reports."
-    },
-    {
-      "name": "cockpit",
-      "source": "./plugins/cockpit",
-      "description": "Cockpit (pulse-live before 0.8.0), a live row and pane for pulse: one row above the prompt, current at every turn end, with the board pulse last wrote (its question only while still open: never a subagent's, another chat's or an answered one) or the branch, PR checks and agents out, then the context fill and estimated cost; /cockpit shows the board in a pane (asking for one when there is none; opened on its own in an orc session) with its question's answers as buttons, the board's summary, the agents out and what each last called, the worktrees in use, every live chat on `a`, and a refresh on `r` that asks for the board again between turns; one record per chat is kept on disk for a board app. Optional; acts only on your own press; needs Claude Code 2.1.332 or later."
+      "description": "A compact markdown status board for multi-step work (done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents out, the worktrees in use and every live chat. /pulse --open, --min, --hide, --all and --answer work the pane with no model turn. Merges the cockpit plugin (pulse-live before it) from 0.9.0. The pane needs Claude Code 2.1.332 or later; the board prints in the chat on any."
     },
     {
       "name": "verify",

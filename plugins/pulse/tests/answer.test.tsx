@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { BUSY, PANE, command, paneOn, rowOn } from './draw'
-import { REPO, START, TURN, host } from './host'
+import { CLOSED, REPO, START, TURN, host } from './host'
 
 // A board whose question is a plain yes or no.
 const ASKING = {
@@ -9,7 +9,7 @@ const ASKING = {
   needsYou: { question: 'Ship filters behind a flag?', answers: ['Yes, behind a flag', 'no'] },
 }
 const BUTTONS = '[1: Yes, behind a flag]  [2: no]'
-const AS_PERSON = { kind: 'plugin', name: 'cockpit', asUser: true }
+const AS_PERSON = { kind: 'plugin', name: 'pulse', asUser: true }
 
 /** The pane's last lines: the question and what stands under it; none when it asks nothing. */
 const asked = async ($: Parameters<typeof paneOn>[0]) => {
@@ -20,7 +20,7 @@ const asked = async ($: Parameters<typeof paneOn>[0]) => {
 }
 const NOTHING = 'Nothing to answer: the board has no question with answers to pick from.'
 
-test('pressing an answer sends exactly that answer as the next prompt, once', async ($, on) => {
+test('pressing an answer sends exactly that answer as the next prompt, once', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
   await command($)
@@ -54,7 +54,7 @@ test('pressing an answer sends exactly that answer as the next prompt, once', as
   expect(prompts).toHaveLength(1)
 })
 
-test('two presses at once send one answer', async ($, on) => {
+test('two presses at once send one answer', CLOSED, async ($, on) => {
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
 
@@ -64,7 +64,7 @@ test('two presses at once send one answer', async ($, on) => {
   expect(prompts).toHaveLength(1)
 })
 
-test('/cockpit answer takes an offered answer by its number or its words, and nothing else', async ($, on) => {
+test('/cockpit answer takes an offered answer by its number or its words, and nothing else', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
   const offers = 'Not an answer the board offers. It offers: 1: Yes, behind a flag, 2: no.'
@@ -104,7 +104,7 @@ test('/cockpit answer takes an offered answer by its number or its words, and no
   expect(await asked($)).toEqual(['Needs you: Tag it?', '[1: tag]  [2: skip]', 'Could not send "tag". Try again.'])
 })
 
-test('no answer is sent while a turn runs, and the pane says why', async ($, on) => {
+test('no answer is sent while a turn runs, and the pane says why', CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
   await $.turn.start({ text: 'carry on', turnId: 't2' })
@@ -133,7 +133,7 @@ test('no answer is sent while a turn runs, and the pane says why', async ($, on)
   expect(prompts).toEqual([{ text: 'no', origin: AS_PERSON }])
 })
 
-test('a turn end this mod missed does not leave every answer refused', async ($, on) => {
+test('a turn end this mod missed does not leave every answer refused', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
 
@@ -158,7 +158,7 @@ test('a turn end this mod missed does not leave every answer refused', async ($,
   expect(prompts.map(prompt => prompt.text)).toEqual(['no'])
 })
 
-test('an answer that could not be sent says so and can be pressed again', async ($, on) => {
+test('an answer that could not be sent says so and can be pressed again', CLOSED, async ($, on) => {
   const { prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING), isDeaf: true })
   await $.turn.complete(TURN)
 
@@ -175,7 +175,7 @@ test('an answer that could not be sent says so and can be pressed again', async 
   expect(await asked($)).toEqual([])
 })
 
-test("a question is only answered by the chat whose record holds it", async ($, on) => {
+test("a question is only answered by the chat whose record holds it", CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   await $.turn.complete(TURN)
   expect(await asked($)).toEqual(['Needs you: Ship filters behind a flag?', BUTTONS])
@@ -200,7 +200,7 @@ test("a question is only answered by the chat whose record holds it", async ($, 
   expect(prompts).toEqual([])
 })
 
-test('a prompt the engine refuses once is sent once, and one it keeps refusing is not', async ($, on) => {
+test('a prompt the engine refuses once is sent once, and one it keeps refusing is not', CLOSED, async ($, on) => {
   const { prompts, world } = host($, on, { ...REPO, board: JSON.stringify(ASKING), refusals: 1 })
   await $.turn.complete(TURN)
 
@@ -223,7 +223,7 @@ test('a prompt the engine refuses once is sent once, and one it keeps refusing i
   expect(await asked($)).toEqual(['Needs you: Merge now?', '[1: merge]  [2: wait]', 'Could not send "merge". Try again.'])
 })
 
-test('a question with no answers to pick from has no buttons', async ($, on) => {
+test('a question with no answers to pick from has no buttons', CLOSED, async ($, on) => {
   const { prompts, world } = host($, on, REPO)
   const nothing = 'Nothing to answer: the board has no question with answers to pick from.'
 
@@ -245,7 +245,7 @@ test('a question with no answers to pick from has no buttons', async ($, on) => 
   expect(prompts).toEqual([])
 })
 
-test('answers past nine are pressed by pointer, and a number names a place, never an answer', async ($, on) => {
+test('answers past nine are pressed by pointer, and a number names a place, never an answer', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, REPO)
   const answers = Array.from({ length: 11 }, (_, i) => `option ${i + 1}`)
   world.board = JSON.stringify({ ...ASKING, needsYou: { question: 'Which?', answers } })
@@ -271,7 +271,7 @@ test('answers past nine are pressed by pointer, and a number names a place, neve
   expect(prompts.at(-1)?.text).toBe('10')
 })
 
-test('an answer too long to show whole on its button is not offered', async ($, on) => {
+test('an answer too long to show whole on its button is not offered', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, REPO)
   // Forty cells fit; one more would be cut on the button and sent in full.
   const fits = 'Yes, behind a flag, for the beta group x'
@@ -290,7 +290,7 @@ test('an answer too long to show whole on its button is not offered', async ($, 
   expect(prompts.map(prompt => prompt.text)).toEqual([fits])
 })
 
-test('an answer the prompt would read as more than words is never offered', async ($, on) => {
+test('an answer the prompt would read as more than words is never offered', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, REPO)
   const unsafe = [
     '!rm -rf build',
@@ -352,13 +352,13 @@ test('an answer the prompt would read as more than words is never offered', asyn
   expect(await command($, 'answer 1')).toBe('Nothing to answer: the board has no question with answers to pick from.')
 })
 
-test('the row says how to answer when there is room for it', async ($, on) => {
+test('the row says how to answer when there is room for it', CLOSED, async ($, on) => {
   const made = host($, on, { ...REPO, board: JSON.stringify(ASKING) })
   const { world } = made
   await $.turn.complete(TURN)
   const row = '◆ lumen  Search rework  ✔3 ▶1 ✖1 ·1  needs you: Ship filters behind a flag?'
 
-  expect(await rowOn($, { bodyColumns: 95 })).toBe(`${row}  /cockpit to answer`)
+  expect(await rowOn($, { bodyColumns: 100 })).toBe(`${row}  /pulse --open to answer`)
   // One cell short, the question is not cut to make room for it.
   expect(await rowOn($, { bodyColumns: 94 })).toBe(row)
 

@@ -1,17 +1,17 @@
 import { expect, test } from 'claude-code/testing'
 
 import { BUSY, END, command, paneOn } from './draw'
-import { REPO, START, TURN, host } from './host'
+import { CLOSED, REPO, START, TURN, host } from './host'
 
 // What `/cockpit` sends when it opens the pane on a chat with no board.
-const ASK = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'cockpit', asUser: true } }
+const ASK = { text: 'Show the pulse board.', origin: { kind: 'plugin', name: 'pulse', asUser: true } }
 const SHOWN = 'Cockpit shown. /cockpit minimizes it.'
 const ASKED = 'Cockpit shown, and a board asked for. /cockpit minimizes it.'
 const STILL = 'Cockpit shown; a board is already asked for. /cockpit minimizes it.'
 const ASKING = 'Asking for a board…'
 const RUNNING = 'No board yet, and a turn is running: ask for /pulse once it ends.'
 const UNASKED = 'Could not ask for a board: ask for /pulse.'
-const CUT = 'Asked for a board, but the turn ended before one came: open the pane again to ask again.'
+const CUT = 'Asked for a board, but the turn ended before one came: /pulse asks again.'
 const MISSED =
   'Asked for a board, and none came back. Pulse 0.4.0 or later writes one where this pane reads it: check it is installed and its Bash call allowed, then ask for /pulse.'
 
@@ -25,7 +25,7 @@ const hide = async ($: Parameters<typeof paneOn>[0]) => {
   throw new Error('the pane would not hide')
 }
 
-test('opening the pane on a chat with no board asks for one, once, as the person', async ($, on) => {
+test('opening the pane on a chat with no board asks for one, once, as the person', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined })
   await $.session.start(START)
   await clock.settle()
@@ -60,7 +60,7 @@ test('opening the pane on a chat with no board asks for one, once, as the person
   expect(prompts).toHaveLength(1)
 })
 
-test("another chat's board is no board: opening the pane asks for this chat's", async ($, on) => {
+test("another chat's board is no board: opening the pane asks for this chat's", CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: JSON.stringify({ ...BUSY, sessionId: 's-0009' }) })
   await $.turn.complete(TURN)
 
@@ -69,7 +69,7 @@ test("another chat's board is no board: opening the pane asks for this chat's", 
   expect(prompts).toEqual([ASK])
 })
 
-test('outside git the pane asks too, and draws the board pulse keeps under the home folder', async ($, on) => {
+test('outside git the pane asks too, and draws the board pulse keeps under the home folder', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, {})
   await $.turn.complete(TURN)
 
@@ -83,7 +83,7 @@ test('outside git the pane asks too, and draws the board pulse keeps under the h
   expect((await paneOn($)).lines[0]).toBe('◆ lumen-wt  Search rework')
 })
 
-test('nothing is asked while a turn runs, and the reason goes when it ends', async ($, on) => {
+test('nothing is asked while a turn runs, and the reason goes when it ends', CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: undefined })
   await $.turn.complete(TURN)
   await $.turn.start({ text: 'carry on', turnId: 't2' })
@@ -101,7 +101,7 @@ test('nothing is asked while a turn runs, and the reason goes when it ends', asy
   expect(await said($)).toBe('No board: pulse writes one when asked for /pulse.')
 })
 
-test('background agents keep the session busy, and that holds back no ask and no answer', async ($, on) => {
+test('background agents keep the session busy, and that holds back no ask and no answer', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined, doing: 'busy' })
 
   // The engine says busy, but no main turn has started: agents are out.
@@ -119,7 +119,7 @@ test('background agents keep the session busy, and that holds back no ask and no
   expect(prompts.map(prompt => prompt.text)).toEqual([ASK.text, 'later'])
 })
 
-test('a main turn whose end was missed holds nothing back once the session says it is idle', async ($, on) => {
+test('a main turn whose end was missed holds nothing back once the session says it is idle', CLOSED, async ($, on) => {
   const { clock, prompts } = host($, on, { ...REPO, board: undefined })
   await $.turn.complete(TURN)
 
@@ -136,7 +136,7 @@ test('a main turn whose end was missed holds nothing back once the session says 
   expect(prompts).toEqual([ASK])
 })
 
-test('an ask that waits on the command is dropped when things change before it goes', async ($, on) => {
+test('an ask that waits on the command is dropped when things change before it goes', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined })
   await $.turn.complete(TURN)
 
@@ -163,7 +163,7 @@ test('an ask that waits on the command is dropped when things change before it g
   expect(prompts).toEqual([])
 })
 
-test('the ask goes with the command as its consent, and without on an engine that refuses that', async ($, on) => {
+test('the ask goes with the command as its consent, and without on an engine that refuses that', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined })
   await $.turn.complete(TURN)
 
@@ -187,7 +187,7 @@ test('the ask goes with the command as its consent, and without on an engine tha
   expect(await said($)).toBe(ASKING)
 })
 
-test('an ask that is not taken, or brings no board, says why, and the next opening asks again', async ($, on) => {
+test('an ask that is not taken, or brings no board, says why, and the next opening asks again', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined, refusals: 2 })
   await $.turn.complete(TURN)
 
@@ -225,7 +225,7 @@ test('an ask that is not taken, or brings no board, says why, and the next openi
   expect(await said($)).toBe(MISSED)
 })
 
-test('a chat with no record, or a pane nothing draws, asks for nothing', async ($, on) => {
+test('a chat with no record, or a pane nothing draws, asks for nothing', CLOSED, async ($, on) => {
   const { clock, prompts, world } = host($, on, { ...REPO, board: undefined, isHosted: true })
 
   // A hosted session has no record, so the pane could never show a board.
@@ -242,7 +242,7 @@ test('a chat with no record, or a pane nothing draws, asks for nothing', async (
   expect(prompts).toEqual([])
 })
 
-test('the record says how the pane stands the moment it changes', async ($, on) => {
+test('the record says how the pane stands the moment it changes', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.session.start(START)
   await clock.settle()
@@ -289,7 +289,7 @@ test('the record says how the pane stands the moment it changes', async ($, on) 
   expect(pulse('s-0002')).toMatchObject({ pane: 'closed', auto: { endedAt: expect.any(String) } })
 })
 
-test('an open pane shows a board written mid-turn, and stops looking once it is hidden', async ($, on) => {
+test('an open pane shows a board written mid-turn, and stops looking once it is hidden', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, { ...REPO, board: undefined })
   await $.turn.complete(TURN)
   await command($)
@@ -315,7 +315,7 @@ test('an open pane shows a board written mid-turn, and stops looking once it is 
   expect(pulse().board.title).toBe('Search shipped')
 })
 
-test('after a /clear the new chat\'s record says how the pane actually stands', async ($, on) => {
+test('after a /clear the new chat\'s record says how the pane actually stands', CLOSED, async ($, on) => {
   const { panes, pulse, world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
   await command($)
@@ -345,7 +345,7 @@ test('after a /clear the new chat\'s record says how the pane actually stands', 
 
 // The pane as a surface mounts it, for its own control.
 const PANE_OF = {
-  plugin: 'cockpit',
+  plugin: 'pulse',
   component: 'Pane',
   requestId: 'cockpit',
   props: {

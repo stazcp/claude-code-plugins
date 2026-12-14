@@ -2,7 +2,7 @@
 # Runs the board-file command exactly as SKILL.md has it, under bash and zsh,
 # in throwaway folders with a throwaway HOME and TMPDIR, and checks where it
 # writes, that it says where, and when it prints `pane`: only when the board
-# was written and the cockpit record says the pane is on screen. And that
+# was written and the pane's record (pulse's cockpit) says the pane is on screen. And that
 # it never writes into a folder another user could write, nor through a link.
 # Everything it makes is under one temporary folder, removed at the end.
 # Usage: plugins/pulse/tests/board-command.sh

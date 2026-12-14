@@ -6,7 +6,7 @@ import { BOARD, SESSION } from './host'
 // mounts them, and how each reads once drawn.
 
 export const BAND = {
-  plugin: 'cockpit',
+  plugin: 'pulse',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
@@ -19,7 +19,7 @@ export const BAND = {
   },
 } as const
 export const PANE = {
-  plugin: 'cockpit',
+  plugin: 'pulse',
   component: 'Pane',
   requestId: 'cockpit',
   props: {

@@ -1,22 +1,36 @@
 import { expect, test } from 'claude-code/testing'
 
 import { BUSY, command, paneOn, rowOn } from './draw'
-import { REPO, START, TURN, host } from './host'
+import { CLOSED, REPO, START, TURN, host } from './host'
 import { paneOf, rowOf } from '../hooks/lines'
 
 // The session's context fill and cost, as the engine itself counts them
 // (`$.session.usage()`, the status line's figures), in the record, the row
 // and the pane. Invented names only: this repository is public.
 
-const USAGE = { context: { tokens: 84_000, window: 200_000, percent: 42 }, cost: { usd: 1.874 } }
+// The session these figures count from began an hour before the test's noon.
+const STARTED = Date.parse('2026-01-01T11:00:00Z')
+const USAGE = {
+  startedAt: STARTED,
+  context: { tokens: 84_000, window: 200_000, percent: 42 },
+  cost: { usd: 1.874 },
+}
 const MEASURE = { rateLimits: [] } as const
 
-test('the record, the row and the pane carry the context fill and the cost', async ($, on) => {
+test('the record, the row and the pane carry the context fill and the cost', CLOSED, async ($, on) => {
   const { pulse } = host($, on, { ...REPO, board: undefined, usage: USAGE })
   await $.session.start(START)
   await $.turn.complete(TURN)
 
-  expect(pulse().usage).toEqual({ contextPercent: 42, contextTokens: 84_000, contextWindow: 200_000, costUsd: 1.874 })
+  expect(pulse().usage).toEqual({
+    contextPercent: 42,
+    contextTokens: 84_000,
+    contextWindow: 200_000,
+    costUsd: 1.874,
+    // What the cost counts from, and when the figures were read.
+    since: '2026-01-01T11:00:00.000Z',
+    at: '2026-01-01T12:00:00.000Z',
+  })
   expect(await rowOn($)).toMatch(/ {2}ctx 42% {2}~\$1\.87$/)
   // The pane has them at the right of its head band, the fill as a meter
   // wherever the pane has one, and not in the strip under it.
@@ -28,7 +42,7 @@ test('the record, the row and the pane carry the context fill and the cost', asy
   expect((await paneOn($, { bodyColumns: 24 })).lines[0]).toMatch(/ {2}ctx 42% · ~\$1\.87$/)
 })
 
-test("short of room, the band's control shortens to `m: −`, and `m: +` minimized", async ($, on) => {
+test("short of room, the band's control shortens to `m: −`, and `m: +` minimized", CLOSED, async ($, on) => {
   host($, on, { ...REPO, usage: USAGE })
   await $.session.start(START)
   await $.turn.complete(TURN)
@@ -43,7 +57,7 @@ test("short of room, the band's control shortens to `m: −`, and `m: +` minimiz
   expect(await control(50)).toBe('+')
 })
 
-test('with a board the figures come last, after the question', async ($, on) => {
+test('with a board the figures come last, after the question', CLOSED, async ($, on) => {
   const { world } = host($, on, { ...REPO, board: JSON.stringify(BUSY), usage: USAGE })
   await $.session.start(START)
   await $.turn.complete(TURN)
@@ -51,7 +65,7 @@ test('with a board the figures come last, after the question', async ($, on) => 
   expect(await rowOn($, { bodyColumns: 200 })).toMatch(/needs you: Fix locale here or later\? {2}ctx 42% {2}~\$1\.87/)
 })
 
-test('an engine with no figures leaves them out', async ($, on) => {
+test('an engine with no figures leaves them out', CLOSED, async ($, on) => {
   const { pulse } = host($, on, { ...REPO, board: undefined })
   await $.session.start(START)
   await $.turn.complete(TURN)
@@ -59,14 +73,15 @@ test('an engine with no figures leaves them out', async ($, on) => {
   expect(await rowOn($)).not.toMatch(/ctx|\$/)
 })
 
-test('a fresh session shows its cost and no context fill until a response reports one', async ($, on) => {
+test('a fresh session shows its cost and no context fill until a response reports one', CLOSED, async ($, on) => {
   const { pulse } = host($, on, { ...REPO, board: undefined, usage: { context: { window: 200_000 }, cost: { usd: 0 } } })
   await $.session.start(START)
-  expect(pulse().usage).toEqual({ contextWindow: 200_000, costUsd: 0 })
+  // An engine that says nothing of when the session began leaves `since` out.
+  expect(pulse().usage).toEqual({ contextWindow: 200_000, costUsd: 0, at: '2026-01-01T12:00:00.000Z' })
   expect(await rowOn($)).toMatch(/idle {2}2 agents out {2}~\$0\.00$/)
 })
 
-test('figures the engine measures between turn ends reach the record', async ($, on) => {
+test('figures the engine measures between turn ends reach the record', CLOSED, async ($, on) => {
   const { clock, pulse, world } = host($, on, { ...REPO, board: undefined, usage: USAGE })
   await $.session.start(START)
   await $.turn.complete(TURN)
@@ -76,10 +91,12 @@ test('figures the engine measures between turn ends reach the record', async ($,
   await clock.settle()
   expect(pulse().usage).toMatchObject({ contextPercent: 60, costUsd: 2.5 })
 
-  // A rate-limit move alone writes nothing.
+  // A rate-limit move alone writes nothing, and nor do figures that did not
+  // move, though they are read at another time.
   const before = pulse().updatedAt
   await clock.advance(1_000)
   await $.session.measure({ ...MEASURE, ...world.usage, changed: ['rateLimits'] } as never)
+  await $.session.measure({ ...MEASURE, ...world.usage, changed: ['cost'] } as never)
   await clock.settle()
   expect(pulse().updatedAt).toBe(before)
 })
