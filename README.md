@@ -5,9 +5,8 @@
 
 **A stack that augments your harness with superpowers.**
 
-Claude Code plugins I use every day, for personal and work projects. Each one
-is a skill, an agent or a mod you install on its own; none needs the others,
-except where the table says so.
+Claude Code plugins I use every day. Each one is a skill, an agent or a mod
+you install on its own; none needs the others, except where the table says so.
 
 | Plugin | What it does |
 |---|---|
