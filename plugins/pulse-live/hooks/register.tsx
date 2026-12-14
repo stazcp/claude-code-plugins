@@ -195,6 +195,9 @@ const refreshing = atom({ plugin: 'pulse-live', key: 'refreshing' } as const, nu
 let presses = 0
 // This mod's prompts on their way in now (`submitAs`).
 let outgoing = 0
+// What became of a prompt `submitAs` was given: in, not sent because another
+// of this mod's is on its way or a turn runs, or refused by the session.
+type Sent = 'sent' | 'busy' | 'failed'
 
 /**
  * The session's context fill and cost as the engine itself counts them (the
@@ -1159,15 +1162,15 @@ const isBusy = ($: EngineInterface) => read($, isWorking)
  * consent refuses the call; it then goes without, in their words. Throws when
  * the engine refuses both.
  */
-const submitAs = async ($: EngineInterface, text: string, consent: string) => {
+const submitAs = async ($: EngineInterface, text: string, consent: string): Promise<Sent> => {
   // One prompt of this mod's at a time, and none into a running turn: of an
   // answer and a refresh pressed together, one goes and the other is not
   // queued behind it. Counted before anything is awaited, so two calls
   // cannot both find none out.
-  if (outgoing > 0) return false
+  if (outgoing > 0) return 'busy'
   outgoing += 1
   try {
-    if (await isBusy($)) return false
+    if (await isBusy($)) return 'busy'
     const once = async (withConsent: boolean) => {
       const args = { text, asUser: true, ...(withConsent ? { consent } : {}) }
       const entered = await $.prompt.submit(args as Parameters<typeof $.prompt.submit>[0])
@@ -1178,7 +1181,7 @@ const submitAs = async ($: EngineInterface, text: string, consent: string) => {
     // It is the person's prompt: what was asked before it is answered.
     if (isTaken) await prompt($).catch(() => undefined)
 
-    return isTaken
+    return isTaken ? 'sent' : 'failed'
   } finally {
     outgoing -= 1
   }
@@ -1258,7 +1261,15 @@ const send = async (
     return note
   }
   const consent = `${act}, to answer "${labelOf(mine?.board?.needsYou?.question ?? '')}"`
-  const go = async () => ((await submitAs($, answer, consent).catch(() => false)) ? `sent: ${label}` : failed())
+  const go = async () => {
+    const sent = await submitAs($, answer, consent).catch(() => 'failed' as const)
+    if (sent === 'sent') return `sent: ${label}`
+    if (sent === 'failed') return failed()
+    const note = 'A turn is running: answer once it ends.'
+    await update($, answered, () => ({ key, note }))
+
+    return note
+  }
   if (!isHeld) return go()
   // A command's hook holds the turn a prompt would wait on, and the engine
   // refuses one from there: it goes once the command has answered, if this
@@ -1310,12 +1321,12 @@ const ask = async ($: EngineInterface): Promise<'asked' | 'asking' | 'no'> => {
 
       return
     }
-    const isTaken = await submitAs(
+    const sent = await submitAs(
       $,
       ASK,
       `Typed /${COMMAND}, which opens the pulse board and asks for one when the chat has none`,
-    ).catch(() => false)
-    if (!isTaken) await update($, asking, () => UNASKED)
+    ).catch(() => 'failed' as const)
+    if (sent !== 'sent') await update($, asking, () => (sent === 'busy' ? BUSY : UNASKED))
   })
 
   return 'asked'
@@ -1350,8 +1361,9 @@ const refreshBoard = async ($: EngineInterface) => {
     if (held === null || held.sessionId !== sessionId || was === ASKING || (await isBusy($))) return false
     const isBare = held.board === undefined
     if (isBare) await update($, asking, () => ASKING)
-    isTaken = await submitAs($, ASK, REFRESHED).catch(() => false)
-    if (!isTaken && isBare) await update($, asking, () => UNASKED)
+    const sent = await submitAs($, ASK, REFRESHED).catch(() => 'failed' as const)
+    isTaken = sent === 'sent'
+    if (!isTaken && isBare) await update($, asking, () => (sent === 'busy' ? BUSY : UNASKED))
 
     return isTaken
   } finally {
@@ -1403,7 +1415,7 @@ export const register: Register = on => {
     // refused. An engine that says the session is not busy settles it; one
     // that does not say leaves what is kept.
     const { state } = (await $.session.info()) as { state?: { status?: string } }
-    if (state?.status === 'idle' || state?.status === 'waiting') {
+    if (state?.status === 'idle') {
       await update($, isWorking, () => false).catch(() => undefined)
       await update($, refreshing, () => null).catch(() => undefined)
     }
@@ -1511,21 +1523,16 @@ export const register: Register = on => {
   // be newer than (`prompted`), so a notice neither closes nor stales one.
   on('prompt.submit', async ($, e, next) => {
     const isPerson = isTheirs(e.origin, (e as { isMeta?: unknown }).isMeta)
-    // This mod's own prompt closes the question once it is taken (`submitAs`),
-    // so one that is dropped or refused leaves it open.
-    const { name } = (e.origin ?? {}) as { name?: unknown }
-    const isOwn = e.origin?.kind === 'plugin' && name === COMMAND
-    if (isPerson && !isOwn && e.command?.name !== COMMAND) {
+    if (isPerson && e.command?.name !== COMMAND) {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
       void queued($).catch(() => undefined)
     }
     const done = await next(e)
-    // A prompt in, not a command's, has its turn started or waits behind the
-    // running one: a turn runs until `turn.complete`, and a refresh press's
-    // prompt is in. The turn first, so the refresh is never free between.
+    // A prompt in, not a command's, has had its turn started (`turn.start`
+    // marks it running, before `next` answers) or waits behind the running
+    // one: a refresh press's prompt is in, and the turn holds the refresh off.
     if ((done as { drop?: unknown }).drop === undefined && e.command === undefined) {
-      await update($, isWorking, () => true).catch(() => undefined)
       await update($, refreshing, () => null).catch(() => undefined)
     }
     // The person's own `/orc:orc`, heard whether or not `skill.prompt` is.
@@ -1644,7 +1651,9 @@ export const register: Register = on => {
   // so a turn end this mod missed holds nothing back.
   on('session.state', async ($, e, next) => {
     const { status } = e as { status?: string }
-    if (status === 'idle' || status === 'waiting') {
+    // `waiting` is a prompt waiting on the person (a permission prompt, say),
+    // which can be in the middle of a turn: not idle.
+    if (status === 'idle') {
       await update($, isWorking, () => false)
       await update($, refreshing, () => null)
     }

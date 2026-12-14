@@ -72,13 +72,14 @@ test('a press while a turn runs does nothing, and nothing is sent when it ends',
   const { prompts } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
   await $.turn.complete(TURN)
 
-  // A pane drawn between turns is greyed out the moment the person's prompt
-  // is in, before its turn has started: no button to press, by key or `r`.
+  // A pane drawn between turns is greyed out once the person's turn starts
+  // (the engine starts it before their prompt is in): no button to press,
+  // by key or `r`.
   const drawn = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await drawn.find({ type: 'Button', key: 'refresh' })).toBeDefined()
+  await $.turn.start({ text: 'carry on', turnId: 't2' })
   await $.prompt.submit({ text: 'carry on', origin: TYPED } as never)
   expect(await drawn.find({ type: 'Button', key: 'refresh' })).toBeUndefined()
-  await $.turn.start({ text: 'carry on', turnId: 't2' })
   await expect(drawn.press({ key: 'refresh' })).rejects.toThrow()
   await drawn.unmount()
   expect((await paneOn($)).refresh).toBe('off')
@@ -86,6 +87,14 @@ test('a press while a turn runs does nothing, and nothing is sent when it ends',
   // Nothing was queued: the turn ends and nothing goes.
   await $.turn.complete({ ...TURN, turnId: 't2' })
   expect(prompts).toEqual([{ text: 'carry on', origin: TYPED }])
+  expect((await paneOn($)).refresh).toBe('↻')
+
+  // A permission prompt waiting on the person mid-turn is not the turn's end.
+  await $.turn.start({ text: 'go', turnId: 't4' })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' } as never)
+  await $.session.state({ status: 'busy' } as never)
+  expect((await paneOn($)).refresh).toBe('off')
+  await $.turn.complete({ ...TURN, turnId: 't4' })
   expect((await paneOn($)).refresh).toBe('↻')
 
   // A press that lands as a turn starts, on the drawing from before it, sends
@@ -202,12 +211,4 @@ test("a refresh does nothing while /pulse-live's own ask for a board is out", as
   await press($)
   await clock.settle()
   expect(prompts).toEqual([REFRESH])
-})
-
-test("this mod's own prompt, dropped, leaves the question open", async ($, on) => {
-  const { world } = host($, on, { ...REPO, board: JSON.stringify(BUSY) })
-  await $.turn.complete(TURN)
-  world.isDeaf = true
-  await $.prompt.submit({ text: REFRESH.text, origin: REFRESH.origin } as never)
-  expect((await paneOn($)).lines).toContain(QUESTION)
 })

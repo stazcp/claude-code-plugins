@@ -226,9 +226,10 @@ It sends `Show the pulse board.` as your own prompt, the same words
 fresh one. It is there with no board yet too, where the pane then says a
 board is asked for and, at the turn's end, whether one came.
 
-It works between turns only. From the moment a prompt is in (yours, or the
-refresh's own) until the turn ends, it is greyed out, and pressing it does
-nothing: nothing is queued for later. One press sends one prompt, however
+It works between turns only. While a turn runs (a permission prompt waiting
+on you in the middle of one included), and from a press until its prompt is
+in, it is greyed out, and pressing it does nothing: nothing is queued for
+later. One press sends one prompt, however
 fast the presses come: the first holds a mark that the rest find taken, and
 the mark is let go when its prompt is in or its turn ends, or at once if the
 session refused the prompt. An answer and a refresh pressed together send
