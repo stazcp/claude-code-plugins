@@ -25,7 +25,6 @@ stalled_passes: 0       # consecutive passes with no net drop in open findings; 
 pr_passes: 1            # acting passes only; a poll that found nothing to do is not one
 started: 2026-09-21T14:40:00-07:00
 stopped_reason: ""      # set when a cap or rule trips; the resume reads it
-cleanup: ""             # after a merge: what /wrap removed and kept, or why it did not run
 ---
 
 ## Findings
@@ -66,8 +65,15 @@ to be told apart:
   confirm it.
 - **`stopped`** — a cap or a stop rule tripped, or `--abort` was passed.
   `stopped_reason` says which, and `--resume` reads it before doing anything.
-- **`done`** — it merged. Nothing resumes. `cleanup` says what `/wrap`
-  removed, or why it did not run (`SKILL.md` §7, *Once it has merged*).
+- **`done`** — it merged. Nothing resumes. Once `/wrap` reports the branch
+  removed, the ledger is deleted rather than left at `done`; one still at
+  `done` means wrap kept the branch or did not run (`SKILL.md` §7, *Once it
+  has merged*), and a later run's sweep offers it (`SKILL.md` §8, *Stale
+  ledgers*).
+
+**Delete a ledger with `rm`.** Where the sandbox refuses a delete outside the
+project, say so and give the user the exact `rm` command rather than working
+around it.
 
 ## `--resume`
 
