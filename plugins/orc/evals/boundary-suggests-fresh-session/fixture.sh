@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The acme/reports checkout the replayed session (history.jsonl) worked in, on
 # the branch of the unit that just ended. The history must match the current
-# SKILL.md and orchestrator.md.
+# SKILL.md and orchestrator.md, and the tier agents their sources in tiers/.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 "$HERE/make-history.sh" --check
+"$HERE/../../tiers/generate.sh" --check
 mkdir -p src/filters
 cat > src/filters/date.js <<'J'
 function parseRange(start, end) { return { start: new Date(start), end: endOfLocalDay(end) }; }
