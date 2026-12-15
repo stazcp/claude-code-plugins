@@ -14,7 +14,7 @@ Where your work stands, at a glance. Two parts in one plugin:
 - **The cockpit.** A mod that shows where a chat stands without asking the
   model: a row above the prompt that is always current, a pane that opens on
   its own (the board, its question's answers to press, the agents out, the
-  worktrees in use, every live chat), and one record per chat on disk for a
+  worktrees in use, every chat, to switch this terminal to), and one record per chat on disk for a
   tool outside the conversation.
 
 ```
@@ -26,8 +26,8 @@ older than 2.1.332, where it stays off, or managed settings that keep a user
 plugin's hooks from running), `/pulse` prints the board in the chat, as it
 always has. A pane flag then reaches the skill, which says in one line that
 the pane is not running: `--open` and `--all` print the board under that
-line, `--hide` and `--min` print the line alone, and `--answer` is taken as
-your answer to the board's question.
+line, `--hide`, `--min`, `--switch` and `--new` print the line alone, and
+`--answer` is taken as your answer to the board's question.
 
 ## Commands
 
@@ -38,7 +38,9 @@ your answer to the board's question.
 | `/pulse --open` | Show the pane whole (it opens on its own once per chat) |
 | `/pulse --min` | Minimize the pane (`--minimize` too) |
 | `/pulse --hide` | Hide the pane; the row above the prompt comes back |
-| `/pulse --all` | Show every live chat in the pane; again for this chat's board |
+| `/pulse --all` | Show every chat in the pane; again for this chat's board |
+| `/pulse --switch <n or id>` | Resume another chat of this project in this terminal, by its number in the all-chats view or its id; asks first where it would end something |
+| `/pulse --new` | Start a new chat in this terminal; asks first while this one has work running |
 | `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
 | `/cockpit`, `/pulse-live` | The pane's old names, kept for one release: show, then minimize, then hide; `/cockpit answer <n>` |
 
@@ -267,29 +269,73 @@ back:
 
 ```
  ◆ lumen  Search rework             ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  a: back  m: −
-─ Chats (4) ─────────────────────────────────────────────────────────────────
-› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?  ctx 42%
-  ◆ shop  Billing retries  ✔1 ✖1  needs you: Retry failed charges nightly?  ctx 81%
-  ▶ docs  ▶2 · wf 2 (112 agents)  ctx 30%
-  · shop  CSV export  ✔1 ·1  idle 3h  ctx 12%
+─ Chats (3) ─────────────────────────────────────────────────────────────────
+1: here   busy  ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?  ctx 42%
+2: open   idle  ◆ shop  Billing retries  ✔1 ✖1  needs you: Retry failed charges nightly?
+3: open   busy  ▶ docs  ▶2 · wf 2 (112 agents)  ctx 30%
+─ Ended (1) ─────────────────────────────────────────────────────────────────
+4: ended        · lumen  CSV export  ✔1 ·1  3h ago  ctx 12%
++: new chat
 ```
 
 It reads the records in `~/.claude/pulse/sessions/`: every chat active in
-the last 7 days that has not ended, sorted as recon sorts them (the chats
-that need you first, then the latest active, then by id). Each row is how
-the chat stands (`◆` needs you, `▶` working or with agents or workflow runs out, `✖` its last
-turn failed, `·` quiet), its product and title (its name, else its board's
-title), its board's symbols counted, then its question, else its swarm (its
-agents out, `▶2`, and its workflow runs running with the agents they
-started, `wf 2 (112 agents)`, and how many failed, from its record's
-`agents`), else how long it has been quiet, and its context fill last, so a narrow row
-cuts the fill before the question. `›` marks this chat.
+the last 7 days. Each row starts with a button that says where the chat
+runs: `here` (this terminal), `open` (another process holds it, as
+`claude agents --json` lists it), `ended`, or `?` while `claude agents` can't
+say. A live chat then says whether it is `busy` (here: a turn, an agent, a
+background shell or a workflow run going; elsewhere: what `claude agents`
+says) or `idle`. The live chats come first, sorted as recon sorts them (the
+chats that need you first, then the latest active, then by id), then the
+ended ones under their own rule, the latest first, 10 at most. A chat whose
+record has no end but that `claude agents` does not list has ended too (its
+process died). The rest of the row is how the chat stands (`◆` needs you,
+`▶` working or with agents or workflow runs out, `✖` its last turn failed,
+`·` quiet), its product and title (its name, else its board's title), its
+board's symbols counted, then its question, else its swarm (its agents out,
+`▶2`, and its workflow runs running with the agents they started,
+`wf 2 (112 agents)`, and how many failed, from its record's `agents`), else
+how long it has been quiet, and its context fill last, so a narrow row cuts
+the fill before the question.
 The title links to the chat's page in recon, a board app that reads these
 records, at `http://127.0.0.1:4747/#/s/<id>`; the link carries no sign-in,
-so recon may ask you to sign in. The view only reads: it answers no other chat's
-question, and this chat's own buttons are on its board. It is read when
-shown and every 3 seconds while it is up, each record again only when its
-file has changed, and none over 1 MB. Minimized, the pane shows this chat's board.
+so recon may ask you to sign in. The view answers no other chat's question,
+and this chat's own buttons are on its board. It is read when shown and
+every 3 seconds while it is up, each record again only when its file has
+changed, and none over 1 MB; `claude agents --json` is asked at most every
+3 seconds, and never by a turn. Minimized, the pane shows this chat's board.
+
+### Switching chats
+
+A chat's button (its digit, 1 to 9, or a click) resumes that chat in this
+terminal, as `/resume` would, and `+` starts a new chat here. `/pulse
+--switch <n or id>` does the same by the chat's number or its id (or the
+start of it), and `/pulse --new` starts a new chat, with no model turn.
+
+- **This project only.** Claude Code resumes a chat in this terminal only
+  when it belongs to this project (the folder its transcript is kept in).
+  Another project's chat has its button dim; picking it shows
+  `cd '<folder>' && claude --resume <id>` to copy (`c: copy`) and run in a
+  terminal of its own. As recon does, the command is offered only for a
+  UUID-shaped id and a folder with no backslash.
+- **Leaving this chat** is free while nothing runs in it. With a turn,
+  subagents, background shells or workflow runs going, it asks first and
+  names them (`y: yes`, `n: no`); a yes stops the turn and waits for it to
+  end before switching.
+- **A chat open in another terminal** asks first, naming its process and
+  what ends with it, from its record: its subagents, background shells and
+  workflow runs. On a yes it ends that process (`kill <pid>`, after checking
+  the pid still holds that chat), waits up to 10 seconds for it to exit,
+  and loads the chat only once `claude agents` no longer lists it. Two
+  processes never write one transcript: where `claude agents` can't say
+  (missing, or failing), nothing is loaded at all, an ended chat included.
+  Where the kill is refused (a sandbox, say), it says so and offers the
+  command to copy instead.
+- `/pulse --switch` and `/pulse --new` ask in the pane, which they show on
+  every chat; the same command again is the yes, as is `y` in the pane. A
+  switch from a command starts once the command has answered.
+- After a switch the pane shows the chat now here, and its record is
+  written at once. A hook of another plugin can veto the switch; the pane
+  says so.
 
 Narrow panes keep working down to 40 columns: lines are cut at the edge, the
 band's controls shorten to `r: ↻`, `a: all` (`a: back` in this view) and `m: −`,
@@ -464,6 +510,8 @@ looking once the pane is hidden.
     "pr": { "number": 12, "url": "https://github.com/acme/lumen/pull/12", "state": "open", "checks": "2/3" },
     "turn": "idle",
     "agentsOut": 1,
+    "shells": 0,
+    "pid": 48213,
     "lastTurnAt": "2026-01-01T12:00:00.000Z",
     "terminal": { "workspace": "6f1c…", "surface": "b2a9…", "socket": "/path/to/cmux.sock" }
   },
@@ -548,6 +596,11 @@ looking once the pane is hidden.
     A chat picked up again loses the mark at its next write. A process that
     is killed outright never says it ended: `updatedAt` is the only sign.
   - `agentsOut`: agents still pending, running or waiting.
+  - `shells` (0.12.0 on): background shells running, as the session last
+    listed them at a turn's end; 0 before the first.
+  - `pid` (0.12.0 on): the process that holds the chat, as `claude agents
+    --json` last said; absent until pulse has asked, and dropped as the chat
+    ends. A reader checks the process still holds the chat before trusting it.
   - `terminal`: where the chat runs when it runs inside the cmux terminal,
     so a board can point back at its terminal and focus it. `surface`,
     `workspace` and `socket` are cmux's own
@@ -607,12 +660,15 @@ looking once the pane is hidden.
 It watches. Every hook passes its event on unchanged, a read that fails
 leaves its field out, and a hook that fails is skipped, so the model and the
 session behave the same with or without it. The one thing it does is at your
-own press or command: it sends the answer you picked as your next prompt. A
+own press or command: it sends the answer you picked as your next prompt,
+or switches this terminal to the chat you picked, ending the process that
+held it only after your yes. A
 start, a turn start or a turn end waits for git and the write, some tens of
 milliseconds in an ordinary repository, and never for the network.
 
 `board.sessionId`, `name`, `boardPath`, `usage` (`usage.since` and
-`usage.at` in 0.9.0), `agents` (0.10.0), `sections` (0.11.0), `auto.turnStartedAt`,
+`usage.at` in 0.9.0), `agents` (0.10.0), `sections` (0.11.0), `auto.shells` and
+`auto.pid` (0.12.0), `auto.turnStartedAt`,
 `auto.endedAt` and the `working` value of `auto.turn` were added after the
 first `v: 1` records. They are
 additions: a reader of the older shape still reads these.

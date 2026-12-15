@@ -4,8 +4,8 @@ Status: draft. This is the agreed direction; the details are open.
 
 **Naming:** from 0.9.0 the pane and its engine are part of the `pulse` plugin, next to the board skill. They were
 the cockpit plugin in 0.8.x (`/cockpit`) and pulse-live before that; `/cockpit` and `/pulse-live` stay as aliases for
-one release, and `/pulse --open`, `--min`, `--hide`, `--all` and `--answer` are the controls now. The pane itself is
-still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`, `agents`, `sections`). pulse acts on
+one release, and `/pulse --open`, `--min`, `--hide`, `--all`, `--answer`, `--switch` and `--new` are the controls now. The pane itself is
+still titled Cockpit. Data paths (`~/.claude/pulse/…`, the board files) do not change, and record fields are only added to (`usage.at`, `usage.since`, `agents`, `sections`, `auto.shells`, `auto.pid`). pulse acts on
 one chat; recon observes all of them. The source of truth for current fields is `plugins/pulse/types/index.d.ts`.
 Anything marked **planned** does not exist yet.
 
@@ -33,7 +33,8 @@ recon must not recompute what pulse already writes (titles, usage, status, sorti
 
 Already in the record (see `types/index.d.ts`): session id, cwd, title (`name`), branch, dirty and ahead counts, PR,
 pane state, `endedAt`, `usage` (context % and cost from `$.session.usage()`), from pulse 0.10.0 `agents`, the
-chat's swarm counted (see Swarms below), and from pulse 0.11.0 `sections` (below). recon currently ignores `name` and
+chat's swarm counted (see Swarms below), from pulse 0.11.0 `sections` (below), and from pulse 0.12.0 `auto.shells`
+and `auto.pid` (see Chat switcher). recon currently ignores `name` and
 `usage`. It should read them first and fall back to its transcript parsing only when they are missing.
 
 `usage` also says when it was taken and what its cost counts from (both from pulse 0.9.0):
@@ -118,31 +119,60 @@ object a line, each `{ v: 1, at, type, ... }`, `at` an ISO time. Types are in `t
   partway loses only the lines it was adding, never the history before them. An engine with no `rename` gets one plain
   write, as the record's, and a reader skips a line that does not parse.
 
-## Chat switcher (pulse only; proposed, feasibility being checked)
+## Chat switcher (pulse 0.12.0; built)
 
 One terminal as the main UI: pick a chat in pulse's all-chats list and this terminal resumes it, or start a new
-chat in a repo, or end an idle one. recon never does this; it is read-only.
+chat here. recon never does this; it is read-only, and shows the same "running where" from the record.
 
-- **Each chat in the list shows where it runs:** here, open in another terminal, or ended. It also shows whether it
-  is busy (a turn running, or subagents or background shells out) or idle.
-- **Switching to a chat that is open elsewhere warns first.** Resuming it here ends it in the other terminal, so the
-  warning names what would be lost, for example "2 subagents and 1 background shell running there — end them and
-  switch?"
-- Switching away from this chat follows the same rule: it is free when idle, and asks first when a turn, subagents
-  or shells are still running.
-- The record needs, per chat: the pid or terminal that holds it, busy or idle, and counts of running subagents and
-  shells (**planned**). recon can show the same "running where" indicator, read-only.
+- **Each chat in the list shows where it runs:** a button reading `here`, `open` (another process holds it, as
+  `claude agents --json` lists it), `ended`, or `?` while `claude agents` can't say; its digit (1-9) picks it. A
+  live chat says `busy` or `idle` (here: a turn, subagents, background shells or workflow runs going; elsewhere:
+  `claude agents`'s status). Live chats first, as recon sorts them, then the ended ones (10 at most), the latest
+  first. A record with no `endedAt` that `claude agents` does not list is ended (its process died).
+- **This project only.** `$.session.load({ id })` resumes only a chat of this project (the folder its transcript is
+  in). Another project's chat is dim, and picking it offers the recon command to copy (`cd '<cwd>' && claude
+  --resume <id>`, same safety rules: UUID-shaped id, no backslash or control character in the folder).
+- **Leaving this chat** is free while nothing runs in it; with a turn, subagents, background shells or workflow runs
+  going it asks first and names them. A yes stops the turn (`$.turn.abort`) and waits for it to end.
+- **Switching to a chat open elsewhere** asks first, naming its pid and what ends with it, from its record
+  (`auto.agentsOut`, `auto.shells`, `agents.workflows`; a record without `shells` says they are not known). On a
+  yes: `claude agents` is asked again and the pid must still hold that chat, then `kill <pid>`, then up to 10 s of
+  `kill -0` until it has exited, then `claude agents` again, which must not list the chat. Only then is it loaded.
+  **Never load a chat that is still live**, and never load anything while `claude agents` can't say. A kill that is
+  refused (a sandbox) says so and offers the command to copy.
+- **New chat:** `+`, or `/pulse --new`. `$.session.load({})` is refused by a host check on 2.1.347 ("takes { id },
+  { messages } or both"), so pulse falls back to `{ messages: [] }`, which is `/clear`: a new session id in this
+  folder.
+- **`/pulse --switch <n or id>`** (the number in the list, the id, or a unique start of it) and **`/pulse --new`**,
+  answered by the mod with no model turn. Where they ask, they show the pane on the all-chats view; the same
+  command again, or `y` there, is the yes. The switch itself starts once the command has answered.
 
-Feasibility (engine build 2.1.341):
-- **Switch:** `$.session.load({ id })` does what `/resume` does: between turns, terminal only, and only for chats of
-  the same project. A chat in another repo can't be loaded this way.
-- **New chat:** `$.session.load({})` starts a new chat, but only in this process's folder.
-- **End another chat:** the engine has no call for it. The workaround is `claude agents --json`, which lists each live
-  chat with its pid, session id, folder and status, then `$.process.run(["kill", pid])`. Whether the sandbox allows
-  that kill is not checked.
-- **Running elsewhere:** a chat listed by `claude agents --json` is open in another process; its status says busy or
-  idle. Loading a chat that is still open elsewhere is undocumented, and two processes would write one transcript.
-  So end it first (after the warning above), and never load it while it is still live.
+### Switching state
+
+The pane keeps one `switching` value (`types/index.d.ts`, `Switching`), for the chat it was asked in (`from`; a chat
+that changed any other way leaves it behind):
+
+| `step` | Drawn as | Leaves by |
+|---|---|---|
+| `asked` | the question in a frame, `y: yes  n: no` | `y` (or the command again): checked afresh; goes if what it named still stands, else asks again. `n` clears it |
+| `going` | one dim line (`Ending process 4242…`, `Switching to "Filters"…`) | the load (cleared), or a `note` saying why not |
+| `note` | why it did not switch, the command to copy where one is offered, `c: copy  n: ok` | `n` |
+
+A switch from a command that ends in a `note` also raises a toast, where the pane may not be on screen.
+
+### Record fields (0.12.0, additive)
+
+- `auto.shells`: background shells running, as the last Stop listed them (`background_tasks` of type `shell`); 0
+  before the first.
+- `auto.pid`: the process that holds the chat, as `claude agents --json` last said (asked once at start and by the
+  open all-chats view, never in a turn's way); dropped as the chat ends. recon checks it against `claude agents`
+  before trusting it.
+
+Seen on build 2.1.347, with a probe mod and scratch chats: `$.session.load({ id })` from a deferred callback of a
+command swaps the chat (`session.end` reason `resume`, no `session.start`), and the pane stays placed; an id of
+another project rejects ("no session of that id is saved for this project"); `{ messages: [] }` starts a new chat
+(`session.end` reason `clear`); `$.process.run(["kill", pid])` ends another interactive process, which exits
+cleanly, and `kill -0` then fails. A plugin's own `$.session.load` is not heard by its own `session.load` hook.
 
 ## Swarms: agents and workflow runs (pulse 0.10.0; built)
 

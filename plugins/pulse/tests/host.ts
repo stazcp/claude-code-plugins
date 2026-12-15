@@ -58,6 +58,8 @@ export const PR = {
     { conclusion: '', status: 'IN_PROGRESS' },
   ],
 }
+/** What the test's `session.load` hook answers: the load taken, as a veto, the kit having no swap. */
+export const LOADED = 'taken by the test'
 export const STATUS = '# branch.oid abc\n# branch.head feat/search\n# branch.ab +2 -0\n1 .M N... a.ts\n? b.ts\n'
 
 /** One path as `ls -ldn` shows it; a link shows its own line, ending where it leads. */
@@ -179,6 +181,14 @@ export type World = {
   grepMs?: number
   /** How long each next `git status` in an agent's worktree takes, in turn: what it says is what the tree held as it was asked. */
   treeMs?: number[]
+  /** What `claude agents --json` lists: the chats open in a process; absent where it cannot run. */
+  live?: { sessionId: string; pid: number; status: string; kind?: string; cwd?: string }[]
+  /** True to have `kill <pid>` refused, as a sandbox would. */
+  isKillRefused?: boolean
+  /** True for a process that takes no notice of `kill`: it stays listed and alive. */
+  isStubborn?: boolean
+  /** Why the engine refuses the next `$.session.load`, where it does. */
+  loadRefused?: string
 }
 
 /**
@@ -293,6 +303,37 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     }
   })
   on('session.root', () => ({ value: CWD }))
+  // Every chat the mod loaded, as it asked: `{ id }`, or `{ messages: [] }`
+  // for a new chat (the kit itself refuses `{}`, as 2.1.347 does). The kit has
+  // no swap beneath a test, and takes only a `{ skip }` from its hook: each
+  // load is taken here and answered `{ skip }`, with `loadRefused` where set.
+  const loads: unknown[] = []
+  on('session.load', (_, e) => {
+    loads.push({ ...e })
+
+    return { skip: world.loadRefused ?? LOADED }
+  })
+  // Every toast the mod raised.
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: unknown }).text ?? e))
+
+    return { value: undefined } as never
+  })
+  // Every turn the mod stopped, by its id.
+  const aborted: string[] = []
+  on('turn.abort', (_, e) => {
+    aborted.push(e.turnId)
+
+    return { value: undefined } as never
+  })
+  // Every text the mod copied.
+  const copied: string[] = []
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } } as never
+  })
   // The settings hooks' Stop and SubagentStop, with no settings hook beneath.
   on('classic.Stop', () => ({}))
   on('classic.SubagentStop', () => ({}))
@@ -452,6 +493,20 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     })
     const [program, ...args] = e.argv
     if (program === 'id' && args.join(' ') === '-u') return said(`${world.uid ?? UID}\n`)
+    if (program === 'claude' && args.join(' ') === 'agents --json') {
+      return world.live === undefined ? said(undefined, 'claude: command not found') : said(JSON.stringify(world.live))
+    }
+    if (program === 'kill') {
+      const isProbe = args[0] === '-0'
+      const pid = Number(isProbe ? args[1] : args[0])
+      const isAlive = world.live?.some(row => row.pid === pid) === true
+      if (isProbe) return isAlive ? said('') : said(undefined, `kill: ${pid}: No such process`)
+      if (world.isKillRefused === true) return said(undefined, `kill: ${pid}: Operation not permitted`)
+      if (!isAlive) return said(undefined, `kill: ${pid}: No such process`)
+      if (world.isStubborn !== true) world.live = world.live?.filter(row => row.pid !== pid)
+
+      return said('')
+    }
     if (program === 'ls' && args[0] === '-ldn' && args[1] === '--') {
       const lines = args.slice(2).map(lsOf)
       // Like ls: every path it could list, and a failure when one is missing.
@@ -524,6 +579,14 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     commands,
     /** Every agent whose messages were read, in order. */
     looked: () => [...looked],
+    /** Every `$.session.load` the mod made, as it asked. */
+    loads,
+    /** Every turn the mod stopped, and every text it copied. */
+    aborted,
+    copied,
+    toasts,
+    /** Every `kill` the mod ran, with its arguments. */
+    kills: () => asked.filter(argv => argv[0] === 'kill').map(argv => argv.slice(1).join(' ')),
   }
 }
 

@@ -1,0 +1,324 @@
+import { expect, test } from 'claude-code/testing'
+
+import { liveOf, pickBy, picksOf, resumeOf, runningOf } from '../hooks/switch'
+import type { Chat } from '../types'
+import { PANE, RUN, linesIn, paneOn } from './draw'
+import type { Engine } from './draw'
+import { CLOSED, CWD, FILE, HOME, LOADED, NOON, REPO, SESSION, START, TRANSCRIPT, TURN, host } from './host'
+
+// The chat switcher: pick a chat in the all-chats view and this terminal
+// resumes it, ending it first where another process holds it, and never
+// loading one that is still open anywhere. The kit has no swap beneath a
+// test: each load the mod makes is taken by the host and answered as a veto
+// (`LOADED`), so these tests show what is loaded and when, and that nothing
+// is where it must not be. Invented names only: this repository is public.
+
+const MINUTE = 60_000
+// This chat's project: the folder its transcript is kept in.
+const PROJECT = TRANSCRIPT.slice(0, TRANSCRIPT.lastIndexOf('/'))
+// Chats of this project, ended and open in another process; and one of another project.
+const ENDED = '0b5a6c1e-0000-4000-8000-00000000e001'
+const OPEN = '1c6b7d2f-0000-4000-8000-00000000a002'
+const AWAY = '2d7c8e3a-0000-4000-8000-00000000b003'
+const AWAY_CWD = "/work/it's shop"
+const AWAY_COMMAND = `cd '/work/it'\\''s shop' && claude --resume ${AWAY}`
+const ago = (ms: number) => new Date(NOON - ms).toISOString()
+const fileOf = (sessionId: string) => FILE.replace(SESSION, sessionId)
+const recordOf = (sessionId: string, more: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    v: 1,
+    sessionId,
+    product: 'lumen',
+    cwd: CWD,
+    transcriptPath: `${PROJECT}/${sessionId}.jsonl`,
+    updatedAt: ago(MINUTE),
+    auto: { turn: 'idle', agentsOut: 0, lastTurnAt: ago(MINUTE) },
+    ...more,
+  })
+
+/** A chat with its records on disk, and `claude agents` listing this chat and the open one. */
+const seeded = ($: Engine, on: Parameters<typeof host>[1], more: Parameters<typeof host>[2] = {}) => {
+  const made = host($, on, { ...REPO, agents: [], live: [{ sessionId: SESSION, pid: 100, status: 'idle' }, { sessionId: OPEN, pid: 4242, status: 'busy' }], ...more })
+  const ended = (ms: number) => ({ turn: 'idle', agentsOut: 0, shells: 0, lastTurnAt: ago(ms), endedAt: ago(ms) })
+  made.writes.set(fileOf(ENDED), recordOf(ENDED, { name: 'Old search', auto: ended(2 * MINUTE), updatedAt: ago(2 * MINUTE) }))
+  made.writes.set(
+    fileOf(OPEN),
+    recordOf(OPEN, {
+      name: 'Filters',
+      auto: { turn: 'working', agentsOut: 2, shells: 1, lastTurnAt: ago(MINUTE) },
+      agents: { out: 2, workflows: 1, workflowAgents: 3 },
+    }),
+  )
+  made.writes.set(
+    fileOf(AWAY),
+    recordOf(AWAY, {
+      product: 'shop',
+      name: 'Billing',
+      cwd: AWAY_CWD,
+      transcriptPath: `${HOME}/.claude/projects/-work-it-s-shop/${AWAY}.jsonl`,
+      auto: ended(3 * MINUTE),
+      updatedAt: ago(3 * MINUTE),
+    }),
+  )
+
+  return made
+}
+
+/** The pane mounted beside the transcript, turned to every chat. */
+const allChats = async ($: Engine) => {
+  await pulse($, '--open')
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 160 }, surface: 'terminal' })
+  await ui.press({ key: 'all' })
+
+  return ui
+}
+
+/** The pane's lines under its head, as a person reads them: in a pane still mounted, or one mounted for the look. */
+const body = async ($: Engine, ui?: Parameters<typeof linesIn>[0]) =>
+  (ui === undefined ? (await paneOn($, { bodyColumns: 160 })).lines : await linesIn(ui)).slice(1)
+
+/** `/pulse` with whatever follows it. */
+const pulse = ($: Engine, args: string) => $.command.run({ command: 'pulse:pulse', args, ...RUN }).then(ran => ran.text)
+
+test('the resume command is offered only for a UUID-shaped id and a folder it can quote', () => {
+  expect(resumeOf(AWAY_CWD, AWAY)).toBe(AWAY_COMMAND)
+  expect(resumeOf('/work/a\\b', AWAY)).toBeUndefined()
+  expect(resumeOf('/work/a\nb', AWAY)).toBeUndefined()
+  expect(resumeOf('work/shop', AWAY)).toBeUndefined()
+  expect(resumeOf('/work/shop', '-rf')).toBeUndefined()
+  expect(resumeOf(undefined, AWAY)).toBeUndefined()
+})
+
+test('`claude agents --json` is read for each chat with an id and a pid, and nothing else', () => {
+  expect(liveOf('not json')).toBeUndefined()
+  expect(liveOf('{}')).toBeUndefined()
+  expect(
+    liveOf('[{"sessionId":"a","pid":12,"status":"idle","kind":"interactive"},{"sessionId":"b","pid":"12"},{"pid":3},{"sessionId":"c","pid":1}]'),
+  ).toEqual([{ sessionId: 'a', pid: 12, status: 'idle', kind: 'interactive' }])
+})
+
+test('what runs in a chat is said in words, and a chat is named by its number, its id or its id’s start', () => {
+  expect(runningOf({})).toBe('')
+  expect(runningOf({ shells: 1 })).toBe('1 background shell')
+  expect(runningOf({ isTurn: true, agents: 2, shells: 1 })).toBe('a turn, 2 subagents and 1 background shell')
+  const chat = (sessionId: string): Chat => ({ sessionId, product: 'p', title: '', turn: 'idle', syms: [], agentsOut: 0, lastTurnAt: '', lastAt: 0 })
+  const picks = picksOf([chat('abcd-1'), chat('abcd-2'), chat('ef01-3')], { self: 'abcd-1', live: { at: 0, rows: [] } })
+  expect(pickBy(picks, '2')?.chat.sessionId).toBe('abcd-2')
+  expect(pickBy(picks, 'ef01-3')?.chat.sessionId).toBe('ef01-3')
+  expect(pickBy(picks, 'ef01')?.chat.sessionId).toBe('ef01-3')
+  // Shared by two, or too short: none.
+  expect(pickBy(picks, 'abcd')).toBeUndefined()
+  expect(pickBy(picks, 'ef0')).toBeUndefined()
+  expect(pickBy(picks, '9')).toBeUndefined()
+})
+
+test('each chat says where it runs and whether it is busy, live ones first, and another project’s is dim', CLOSED, async ($, on) => {
+  seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  expect(await body($, ui)).toEqual([
+    `─ Chats (2) ${'─'.repeat(160 - 12)}`,
+    '[1: here]   idle  ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?',
+    // Open in another process, which `claude agents` says is busy.
+    '[2: open]   busy  ▶ lumen  Filters  ▶2 · wf 1 (3 agents)',
+    `─ Ended (2) ${'─'.repeat(160 - 12)}`,
+    '[3: ended]        · lumen  Old search  2m ago',
+    '[4: ended]        · shop  Billing  3m ago',
+    '[+: new chat]',
+  ])
+  expect((await ui.find({ type: 'Button', key: `chat-${AWAY}` }))?.props.dimColor).toBe(true)
+  expect((await ui.find({ type: 'Button', key: `chat-${ENDED}` }))?.props.dimColor).toBeUndefined()
+  await ui.unmount()
+})
+
+test('picking an ended chat of this project while nothing runs here resumes it at once', CLOSED, async ($, on) => {
+  const { loads } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${ENDED}` })
+  expect(loads).toEqual([{ id: ENDED }])
+  // A hook that vetoes the load is taken at its word: the pane says so.
+  expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}`)
+  await ui.press({ key: 'switch-no' })
+  await ui.unmount()
+})
+
+test('a chat open in another process is ended there only after a yes that names what ends with it', CLOSED, async ($, on) => {
+  const { loads, kills } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  const asked =
+    '"Filters" is open in another terminal (process 4242, busy). Switching ends it there, and its 2 subagents, 1 background shell and 1 workflow run with it. End it and switch?'
+
+  await ui.press({ key: `chat-${OPEN}` })
+  expect((await body($, ui)).slice(0, 2)).toEqual([asked, '[y: yes]  [n: no]'])
+  expect(kills()).toEqual([])
+
+  // No: nothing is done, and the question goes.
+  await ui.press({ key: 'switch-no' })
+  expect((await body($, ui))[0]).toMatch(/^─ Chats/)
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
+
+  // Yes: the process is ended, seen gone, and only then is the chat loaded.
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  await ui.unmount()
+  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(loads).toEqual([{ id: OPEN }])
+})
+
+test('a chat whose process will not end, or will not be told to, is never loaded', CLOSED, async ($, on) => {
+  const { clock, loads, kills, world } = seeded($, on, { isKillRefused: true })
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  expect(loads).toEqual([])
+  const command = `cd '${CWD}' && claude --resume ${OPEN}`
+  expect((await body($, ui)).slice(0, 3)).toEqual([
+    'Could not end process 4242 (kill: 4242: Operation not permitted). Close it there, then run this:',
+    command,
+    '[c: copy]  [n: ok]',
+  ])
+
+  // Told, but still there ten seconds on.
+  world.isKillRefused = false
+  world.isStubborn = true
+  await ui.press({ key: `chat-${OPEN}` })
+  const pressed = ui.press({ key: 'switch-yes' })
+  await clock.advance(11_000)
+  await pressed
+  await ui.unmount()
+  expect(kills().filter(one => one === '4242')).toHaveLength(2)
+  expect(loads).toEqual([])
+  expect((await body($))[0]).toBe('Process 4242 has not ended after 10 s: nothing loaded.')
+})
+
+test('a chat of another project is not loaded: its command is offered to copy', CLOSED, async ($, on) => {
+  const { loads, copied } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${AWAY}` })
+  expect((await body($, ui)).slice(0, 3)).toEqual([
+    `"Billing" is in another project, which this terminal can't load. To resume it, run this in a terminal of its own:`,
+    AWAY_COMMAND,
+    '[c: copy]  [n: ok]',
+  ])
+  await ui.press({ key: 'switch-copy' })
+  expect(copied).toEqual([AWAY_COMMAND])
+  expect((await body($, ui))[0]).toBe('Copied. Paste it in a terminal of its own.')
+  await ui.press({ key: 'switch-no' })
+  await ui.unmount()
+  expect((await body($))[0]).toMatch(/^─ Chats/)
+  expect(loads).toEqual([])
+})
+
+test('where `claude agents` cannot say, no chat is loaded, not even one its record says ended', CLOSED, async ($, on) => {
+  const { loads } = seeded($, on, { live: undefined })
+  await $.session.start(START)
+  const ui = await allChats($)
+  expect((await body($, ui)).find(line => line.includes('Filters'))).toMatch(/^\[2: \?\]/)
+
+  await ui.press({ key: `chat-${OPEN}` })
+  expect((await body($, ui))[0]).toBe(
+    `Can't tell whether "Filters" is open in another terminal (claude agents did not answer), so it is not loaded here.`,
+  )
+  await ui.press({ key: `chat-${ENDED}` })
+  await ui.unmount()
+  expect((await body($))[0]).toBe(`Can't tell whether "Old search" is open elsewhere (claude agents did not answer): nothing loaded.`)
+  expect(loads).toEqual([])
+})
+
+test('leaving this chat while its agents are out asks first', CLOSED, async ($, on) => {
+  const { loads } = seeded($, on, { agents: ['running', 'waiting', 'completed'] })
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${ENDED}` })
+  expect((await body($, ui)).slice(0, 2)).toEqual([
+    'Switch to "Old search"? This chat has 2 subagents running; leaving it may stop them.',
+    '[y: yes]  [n: no]',
+  ])
+  expect(loads).toEqual([])
+  await ui.press({ key: 'switch-yes' })
+  await ui.unmount()
+  expect(loads).toEqual([{ id: ENDED }])
+})
+
+test('leaving this chat mid-turn asks first, and a yes stops the turn and waits for it before loading', CLOSED, async ($, on) => {
+  const { aborted, clock, loads } = seeded($, on)
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't9' })
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${ENDED}` })
+  expect((await body($, ui))[0]).toBe('Switch to "Old search"? This chat has a turn running; leaving it may stop them.')
+
+  const pressed = ui.press({ key: 'switch-yes' })
+  await clock.advance(250)
+  expect(aborted).toEqual(['t9'])
+  expect(loads).toEqual([])
+  await $.turn.complete({ ...TURN, reason: 'aborted', isAborted: true })
+  await clock.advance(250)
+  await pressed
+  await ui.unmount()
+  expect(loads).toEqual([{ id: ENDED }])
+})
+
+test('`+` starts a new chat here, by a clear, where the engine takes no `{}`', CLOSED, async ($, on) => {
+  const { loads } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: 'switch-new' })
+  await ui.unmount()
+  expect(loads).toEqual([{ messages: [] }])
+})
+
+test('/pulse --switch takes a number or an id, goes once the command has answered, and a second run is the yes', CLOSED, async ($, on) => {
+  const { clock, loads, kills, panes } = seeded($, on)
+  await $.session.start(START)
+  expect(await pulse($, '--switch')).toMatch(/^Usage: /)
+  expect(await pulse($, '--switch 9')).toBe('No chat 9 in the list: /pulse --all shows them, numbered.')
+
+  // Open elsewhere: asked in the pane, which comes up on every chat.
+  const said = await pulse($, `--switch ${OPEN}`)
+  expect(said).toMatch(/^"Filters" is open in another terminal \(process 4242, busy\)\./)
+  expect(said).toMatch(new RegExp(`Press y in the pane, or run /pulse --switch ${OPEN} again, to go ahead; n to leave things as they are\\.$`))
+  expect([...panes]).toEqual(['cockpit'])
+  expect((await body($))[0]).toMatch(/^"Filters" is open/)
+  expect(kills()).toEqual([])
+
+  // Again: the yes. It goes once the command has answered.
+  expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^"Filters" is open/)
+  expect(loads).toEqual([])
+  await clock.settle()
+  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(loads).toEqual([{ id: OPEN }])
+})
+
+test('/pulse --switch by number switches to a free chat at once, and /pulse --new starts one', CLOSED, async ($, on) => {
+  const { clock, loads } = seeded($, on)
+  await $.session.start(START)
+  expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
+  await clock.settle()
+  expect(loads).toEqual([{ id: ENDED }])
+
+  expect(await pulse($, '--new')).toBe('Starting a new chat…')
+  await clock.settle()
+  expect(loads.slice(1)).toEqual([{ messages: [] }])
+})
+
+test('the record carries the background shells the session lists and the process that holds the chat', CLOSED, async ($, on) => {
+  const { clock, pulse: recorded } = seeded($, on)
+  await $.session.start(START)
+  await clock.settle()
+  expect(recorded().auto).toMatchObject({ shells: 0, pid: 100 })
+
+  await $.classic.Stop({
+    background_tasks: [
+      { id: 'b1', type: 'shell', status: 'running', description: 'npm run dev', command: 'npm run dev' },
+      { id: 'b2', type: 'subagent', status: 'running', description: 'review' },
+    ],
+  } as never)
+  await clock.settle()
+  expect(recorded().auto.shells).toBe(1)
+})

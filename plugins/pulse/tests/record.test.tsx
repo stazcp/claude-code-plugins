@@ -30,6 +30,8 @@ test('a turn end writes the board and the free facts to one file per chat', CLOS
       turn: 'idle',
       // Running and waiting are out; idle and ended are not.
       agentsOut: 2,
+      // None listed yet: the session lists its shells at each turn's end.
+      shells: 0,
       lastTurnAt: '2026-01-01T12:00:00.000Z',
       terminal: { workspace: 'ws-1', surface: 'sf-1' },
     },
@@ -213,7 +215,7 @@ test('outside git the record has no board, no git facts, and gh is not asked', C
     cwd: CWD,
     transcriptPath: TRANSCRIPT,
     updatedAt: '2026-01-01T12:00:00.000Z',
-    auto: { turn: 'idle', agentsOut: 2, lastTurnAt: '2026-01-01T12:00:00.000Z' },
+    auto: { turn: 'idle', agentsOut: 2, shells: 0, lastTurnAt: '2026-01-01T12:00:00.000Z' },
     pane: 'closed',
   })
   expect(asked('gh')).toBe(0)
@@ -225,7 +227,7 @@ test("outside git the board is the one pulse keeps for this chat under the home 
   await $.turn.complete(TURN)
   await clock.settle()
   expect(pulse().board).toEqual(BOARD)
-  expect(pulse().auto).toEqual({ turn: 'idle', agentsOut: 2, lastTurnAt: '2026-01-01T12:00:00.000Z' })
+  expect(pulse().auto).toEqual({ turn: 'idle', agentsOut: 2, shells: 0, lastTurnAt: '2026-01-01T12:00:00.000Z' })
   expect(asked('gh')).toBe(0)
 
   // The file says it is another chat's, or says no chat: its board, and the
@@ -416,6 +418,7 @@ test('a chat that ends says so in its record, and points at no terminal', CLOSED
     // A turn the end cut off did not answer.
     turn: 'aborted',
     agentsOut: 2,
+    shells: 0,
     lastTurnAt: '2026-01-01T12:00:00.000Z',
     endedAt: '2026-01-01T12:01:07.000Z',
   })

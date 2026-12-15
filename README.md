@@ -19,7 +19,7 @@ except where the table says so.
 | [presentation](#presentation) | Turn a dense doc or issue into a short animated HTML explainer |
 | [standup](#standup) | A Yesterday / Today / Blockers report from your real GitHub activity |
 | [coach](#coach) | A career coach with memory, kept in your brain vault (needs brain) |
-| [pulse](#pulse) | A markdown status board for multi-step work, plus the cockpit: a row above the prompt and a pane, open by default, with the board, the agents and workflow runs out, the worktrees in use and every live chat, and one record per chat on disk with its events beside it (merges cockpit, was pulse-live) |
+| [pulse](#pulse) | A markdown status board for multi-step work, plus the cockpit: a row above the prompt and a pane, open by default, with the board, the agents and workflow runs out, the worktrees in use and every chat (switch this terminal to one), and one record per chat on disk with its events beside it (merges cockpit, was pulse-live) |
 | [bro](#bro) | Say the last reply again, plainly, when it ran long or got technical |
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |

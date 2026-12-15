@@ -345,10 +345,12 @@ test('another chat shows its agents out and its workflow runs on its line, from 
   const chat = chatOf(raw)
   expect(chat).toMatchObject({ agentsOut: 2, workflows: 2, workflowAgents: 112 })
   const line = (one: unknown) =>
-    chatsOf([chatOf(one)!], { width: 80, now: NOON, self: SESSION, isShort: false })[0]?.spans.map(span => span.text).join('')
-  expect(line(raw)).toBe('  ▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)')
+    chatsOf([{ place: 2, chat: chatOf(one)!, where: 'unknown', isSameProject: true }], { width: 80, now: NOON })[0]?.spans
+      .map(span => span.text)
+      .join('')
+  expect(line(raw)).toBe('          ▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)')
   expect(line({ ...raw, auto: { ...raw.auto, agentsOut: 0 }, agents: { workflows: 1, workflowAgents: 40, workflowFailed: 2 } })).toBe(
-    '  ▶ skillz  pulse: one plugin  wf 1 (40 agents, ✖2)',
+    '          ▶ skillz  pulse: one plugin  wf 1 (40 agents, ✖2)',
   )
   // An older record, or one that does not count, has no swarm.
   expect(chatOf({ ...raw, agents: { workflows: -1 } })?.workflows).toBeUndefined()
