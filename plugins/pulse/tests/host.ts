@@ -169,6 +169,10 @@ export type World = {
   stdout?: string
   /** How long a write of an events file takes, on the test's clock. */
   eventsMs?: number
+  /** True to have the next write of the events (the file or its temp file) cut off halfway, and refused. */
+  isCut?: boolean
+  /** True for an engine with no `$.fs.rename`. */
+  isRenameless?: boolean
   /** How long the engine takes to list the agents, on the test's clock. */
   listMs?: number
   /** How long reading the chat's name from its transcript takes, on the test's clock. */
@@ -414,8 +418,24 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
   }))
   on('fs.write', async (_, e) => {
     if (world.isReadOnly === true) return { deny: 'EROFS' }
-    if (e.path.endsWith('.events.jsonl') && (world.eventsMs ?? 0) > 0) await clock.sleep(world.eventsMs ?? 0)
+    if (e.path.includes('.events.jsonl') && (world.eventsMs ?? 0) > 0) await clock.sleep(world.eventsMs ?? 0)
+    // A write that fails partway: what it wrote stays, as a disk that filled up leaves it.
+    if (e.path.includes('.events.jsonl') && world.isCut === true) {
+      world.isCut = false
+      writes.set(e.path, e.text.slice(0, Math.floor(e.text.length / 2)))
+
+      return { deny: 'ENOSPC' }
+    }
     writes.set(e.path, e.text)
+
+    return { value: undefined }
+  })
+  on('fs.rename', (_, e) => {
+    const text = writes.get(e.from)
+    if (world.isRenameless === true) return { deny: 'no such call' }
+    if (text === undefined) return { deny: 'ENOENT' }
+    writes.delete(e.from)
+    writes.set(e.to, text)
 
     return { value: undefined }
   })

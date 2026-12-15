@@ -735,7 +735,10 @@ const newestOf = (text: string, most: number) => {
  * Adds lines to a chat's events file, beside its record and under the same
  * rules: never in a hosted session, nowhere with no home. Past `EVENTS_BYTES`
  * the file keeps its newest half, cut at a line. This API has no append, so
- * the file is read and written whole: at most about a megabyte.
+ * the file is read and written whole, at most about a megabyte: written
+ * beside it and moved over it in one step, so a write cut off partway (a
+ * full disk) loses the lines it was adding and never the history before
+ * them. An engine with no `$.fs.rename` gets the one plain write.
  */
 const append = async ($: EngineInterface, sessionId: string, lines: readonly string[]) => {
   const [home, info] = await Promise.all([$.env.get('HOME'), $.session.info()])
@@ -754,7 +757,17 @@ const append = async ($: EngineInterface, sessionId: string, lines: readonly str
   // A line a write was cut off in is left as it is, and the next starts afresh.
   const text = `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`
   const isOver = text.length * 3 > EVENTS_BYTES && bytesOf(text) > EVENTS_BYTES
-  await $.fs.write(file, isOver ? newestOf(text, EVENTS_BYTES / 2) : text)
+  const whole = isOver ? newestOf(text, EVENTS_BYTES / 2) : text
+  const beside = `${file}.tmp`
+  await $.fs.write(beside, whole)
+  // A write that rejects above has left the file as it was. A rename the
+  // engine does not have (or refuses) falls back to writing the file in place.
+  await Promise.resolve()
+    .then(() => $.fs.rename(beside, file))
+    .catch(async () => {
+      await $.fs.write(file, whole)
+      await $.fs.remove(beside).catch(() => undefined)
+    })
 }
 
 /** The usage as an event carries it: the figures and what they count from, the event's own time standing for when. */

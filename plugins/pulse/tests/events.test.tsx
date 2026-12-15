@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BOARD, CLOSED, EVENTS, HOME, NOON, PR, REPO, START, TURN, host } from './host'
+import { BOARD, CLOSED, EVENTS, HOME, NOON, PR, REPO, START, STATUS, TURN, host } from './host'
 
 // The chat's events: facts with their times, one JSON object a line beside
 // its record, for a reader's history. Invented names only: this repository
@@ -252,6 +252,29 @@ test('past about 1 MB the file keeps its newest half, cut at a line', CLOSED, as
   expect(kept.at(-1)?.type).toBe('turn.start')
   expect(kept.at(-1)?.at).toBe('2026-01-01T12:00:00.000Z')
   expect(kept.at(-2)).toEqual(JSON.parse(old(10_499)))
+})
+
+test('a write cut off partway loses only what it was adding, never the history before it', CLOSED, async ($, on) => {
+  const { clock, events, world, writes } = host($, on, { status: STATUS })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await clock.settle()
+  world.isCut = true
+  await $.turn.complete(TURN)
+  await clock.settle()
+  await $.turn.start({ text: 'again', turnId: 't2' })
+  await clock.settle()
+
+  // Every line whole: the cut write is gone, the first turn's start kept.
+  expect(events().map(one => one.type)).toEqual(['turn.start', 'turn.start'])
+  expect([...writes.keys()].filter(path => path.includes('.events.jsonl'))).toEqual([EVENTS])
+})
+
+test('an engine with no rename writes the events file in place', CLOSED, async ($, on) => {
+  const { clock, events } = host($, on, { status: STATUS, isRenameless: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.turn.complete(TURN)
+  await clock.settle()
+  expect(events().map(one => one.type)).toEqual(['turn.start', 'turn.end'])
 })
 
 test('a turn never waits on an events write', CLOSED, async ($, on) => {

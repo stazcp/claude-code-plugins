@@ -114,7 +114,9 @@ object a line, each `{ v: 1, at, type, ... }`, `at` an ISO time. Types are in `t
 - **Retention:** when a write would take the file past about 1 MB, it keeps its newest half, cut at a line, so a file
   holds roughly the last 500 KB to 1 MB of a chat's history. Nothing else prunes it; deleting it is safe. recon keeps
   whatever longer history it wants itself.
-- One plain write, as the record's: a reader can meet the file part written, and skips a line that does not parse.
+- Written beside itself (`<sessionId>.events.jsonl.tmp`) and moved into place with `$.fs.rename`, so a write cut off
+  partway loses only the lines it was adding, never the history before them. An engine with no `rename` gets one plain
+  write, as the record's, and a reader skips a line that does not parse.
 
 ## Chat switcher (pulse only; proposed, feasibility being checked)
 

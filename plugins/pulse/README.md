@@ -659,8 +659,11 @@ with times rather than the latest state.
   deleting it is safe.
 - **Never in the way.** A write is never waited for, so no turn is held by
   it. It goes where the record goes, under the same rules: a file only you
-  can read, never in a hosted session. Like the record, it is one plain
-  write, so a reader skips a line that does not parse.
+  can read, never in a hosted session. Unlike the record, it is written
+  beside itself and moved into place in one step, so a write cut off
+  partway loses only the lines it was adding (on a Claude Code with no
+  such move, it is one plain write, and a reader skips a line that does
+  not parse).
 
 ## Install
 
