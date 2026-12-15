@@ -299,6 +299,8 @@ export type LiveChats = { at: number; rows: Live[] | null }
 export type Switching = {
   from: string
   step: 'asked' | 'going' | 'note'
+  /** When the question was put, in ms: a command's yes stands for two minutes of it. */
+  at?: number
   /** The chat to switch to; absent for a new chat. */
   target?: string
   /** What the pane says: the question, what is under way, or what came of it. */

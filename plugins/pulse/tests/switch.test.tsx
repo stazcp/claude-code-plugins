@@ -222,7 +222,7 @@ test('where `claude agents` cannot say, no chat is loaded, not even one its reco
 
   await ui.press({ key: `chat-${OPEN}` })
   expect((await body($, ui))[0]).toBe(
-    `Can't tell whether "Filters" is still open somewhere (claude agents did not answer), so it is not loaded here.`,
+    `Can't tell whether "Filters" is still open somewhere (claude agents did not answer), so it is not loaded here. Once you know it is closed, this resumes it:`,
   )
   await ui.press({ key: `chat-${ENDED}` })
   await ui.unmount()
@@ -333,30 +333,48 @@ test('the record carries the background shells the session lists and the process
   expect(recorded().auto.shells).toBe(1)
 })
 
-test('a chat that never said it ended and that `claude agents` does not list is not known until it has been quiet a while', CLOSED, async ($, on) => {
+test('a chat that never said it ended and that `claude agents` does not list is never loaded: it may still be live', CLOSED, async ($, on) => {
   const { loads, writes } = seeded($, on)
-  // A headless run, which `claude agents` does not list: active a minute ago.
-  const HEADLESS = '3e8d9f4b-0000-4000-8000-00000000c004'
-  writes.set(fileOf(HEADLESS), recordOf(HEADLESS, { name: 'Nightly', updatedAt: ago(MINUTE) }))
-  // A process that died twenty minutes ago, with no end said.
-  const DEAD = '4f9e0a5c-0000-4000-8000-00000000d005'
+  // A headless run, which `claude agents` does not list, or a process that died: the record cannot say which.
+  const UNLISTED = '3e8d9f4b-0000-4000-8000-00000000c004'
   writes.set(
-    fileOf(DEAD),
-    recordOf(DEAD, { name: 'Crashed', updatedAt: ago(20 * MINUTE), auto: { turn: 'idle', agentsOut: 0, lastTurnAt: ago(20 * MINUTE) } }),
+    fileOf(UNLISTED),
+    recordOf(UNLISTED, { name: 'Nightly', updatedAt: ago(20 * MINUTE), auto: { turn: 'idle', agentsOut: 0, lastTurnAt: ago(20 * MINUTE) } }),
   )
   await $.session.start(START)
   const ui = await allChats($)
-  const lines = await body($, ui)
-  expect(lines.find(line => line.includes('Nightly'))).toMatch(/^\[3: \?\]/)
-  expect(lines.find(line => line.includes('Crashed'))).toMatch(/^\[\d: ended\]/)
-  await ui.press({ key: `chat-${HEADLESS}` })
-  expect((await body($, ui))[0]).toBe(
-    'Can\'t tell whether "Nightly" is still open somewhere (its record has no end, and it was active lately where claude agents does not look, such as a claude -p run), so it is not loaded here.',
-  )
-  await ui.press({ key: 'switch-no' })
-  await ui.press({ key: `chat-${DEAD}` })
+  expect((await body($, ui)).find(line => line.includes('Nightly'))).toMatch(/^\[3: \?\]/)
+  await ui.press({ key: `chat-${UNLISTED}` })
+  expect((await body($, ui)).slice(0, 3)).toEqual([
+    'Can\'t tell whether "Nightly" is still open somewhere (its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p), so it is not loaded here. Once you know it is closed, this resumes it:',
+    `cd '${CWD}' && claude --resume ${UNLISTED}`,
+    '[c: copy]  [n: ok]',
+  ])
   await ui.unmount()
-  expect(loads).toEqual([{ id: DEAD }])
+  expect(loads).toEqual([])
+})
+
+test('a yes by command is to a question of the last two minutes: an older one is asked anew', CLOSED, async ($, on) => {
+  const { clock, kills } = seeded($, on)
+  await $.session.start(START)
+  await pulse($, `--switch ${OPEN}`)
+  await clock.advance(3 * MINUTE)
+  expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^"Filters" is open in another terminal/)
+  await clock.settle()
+  expect(kills()).toEqual([])
+})
+
+test('not knowing which process is this one, none is ended', CLOSED, async ($, on) => {
+  const { kills, loads, world } = seeded($, on)
+  world.pid = 0
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  await ui.unmount()
+  expect((await body($))[0]).toBe('Can\'t tell which process is this one: nothing ended. Close "Filters" there, then switch.')
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
 })
 
 test('a background session is not ended from here', CLOSED, async ($, on) => {

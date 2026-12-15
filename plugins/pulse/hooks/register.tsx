@@ -175,6 +175,8 @@ const AGENTS_MS = 5_000
 // to stop, and how often it looks.
 const GONE_MS = 10_000
 const GONE_POLL_MS = 250
+// How long a question stands for `/pulse --switch` (or `--new`) again to be its yes.
+const ASKED_MS = 120_000
 
 const prCache = atom({ plugin: 'pulse', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
@@ -1458,6 +1460,8 @@ const readChats = async ($: EngineInterface) => {
   await update($, chats, () => ({ at: now, rows }))
 }
 
+// Moved on each swap of this process's chat: an ask begun before one is not kept.
+let liveGen = 0
 // The ask of `claude agents --json` under way, which a look that can wait shares.
 let liveAsk: Promise<LiveChats> | undefined
 
@@ -1465,11 +1469,13 @@ let liveAsk: Promise<LiveChats> | undefined
 const askLive = async ($: EngineInterface): Promise<LiveChats> => {
   // Stamped as asked, not as answered: a slow answer is no fresher than its question.
   const at = await $.clock.now()
+  const asked_ = liveGen
   const said = await $.process.run(['claude', 'agents', '--json'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
   const rows = said?.exitCode === 0 ? (liveOf(said.stdout) ?? null) : null
   const now = { at, rows }
-  // An ask begun later that has already answered stands.
-  await update($, live, held => (held !== null && held.at > at ? held : now))
+  // An ask begun later that has already answered stands, and one begun before
+  // this process swapped chats names the chat it left under it: dropped.
+  if (asked_ === liveGen) await update($, live, held => (held !== null && held.at > at ? held : now))
 
   return now
 }
@@ -1595,12 +1601,14 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
       : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_} To resume it, run this in a terminal of its own:`, command }
   }
   if (pick.where === 'unknown') {
+    const asked_ = await read($, live)
     const why =
-      pick.live === undefined && (await read($, live))?.rows !== null
-        ? 'its record has no end, and it was active lately where claude agents does not look, such as a claude -p run'
-        : 'claude agents did not answer'
+      asked_ === null || asked_.rows === null
+        ? 'claude agents did not answer'
+        : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
+    const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
 
-    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.` }
+    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.${close}`, ...(command === undefined ? {} : { command }) }
   }
   if (pick.where === 'open' && pick.live?.kind !== undefined && pick.live.kind !== 'interactive') {
     return {
@@ -1649,16 +1657,16 @@ let drawnRows: { sessionId: string; places: Set<number> } | undefined
 let isGoing = false
 // This process's own pid, as the shell it starts says its parent is: known
 // apart from `claude agents`, so a list that lags can never name it a target.
-let ownPid: Promise<number | undefined> | undefined
-const ownPidOf = ($: EngineInterface) =>
-  (ownPid ??= $.process
-    .run(['sh', '-c', 'echo $PPID'], { timeoutMs: AGENTS_MS })
-    .then(said => {
-      const pid = said.exitCode === 0 ? Number(said.stdout.trim()) : NaN
+// Asked once it answers; a look that fails is asked again next time.
+let ownPid: number | undefined
+const ownPidOf = async ($: EngineInterface) => {
+  if (ownPid !== undefined) return ownPid
+  const said = await $.process.run(['sh', '-c', 'echo $PPID'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
+  const pid = said?.exitCode === 0 ? Number(said.stdout.trim()) : NaN
+  if (Number.isInteger(pid) && pid > 1) ownPid = pid
 
-      return Number.isInteger(pid) && pid > 1 ? pid : undefined
-    })
-    .catch(() => undefined))
+  return ownPid
+}
 
 /** Whether the session waits on the person now (a permission prompt, a dialog), which a load cannot go under. */
 const isWaiting = async ($: EngineInterface) => {
@@ -1717,8 +1725,11 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
         return await say(`${name} is open in process ${row.pid} now${not}: nothing ended. Pick it again.`)
       }
       // Never this process's own: a list that still names its last chat under it is wrong, not a target.
-      const own = [open.rows.find(one => one.sessionId === from)?.pid, await ownPidOf($)]
+      const mine = await ownPidOf($)
+      const own = [open.rows.find(one => one.sessionId === from)?.pid, mine]
       if (row !== undefined && own.includes(row.pid)) return await say(`${name} is listed under this very process: nothing ended.`)
+      // Not knowing which process is this one, none is ended.
+      if (row !== undefined && mine === undefined) return await say(`Can't tell which process is this one: nothing ended. Close ${name} there, then switch.`)
       if (row !== undefined && row.kind !== undefined && row.kind !== 'interactive') {
         return await say(`${name} runs as a ${row.kind} session, which pulse does not end: nothing switched.`)
       }
@@ -1802,14 +1813,18 @@ const choose = async ($: EngineInterface, target: string | undefined, { isAgain 
   const sessionId = await $.session.id()
   const was = await read($, switching)
   if (isGoing) return 'A switch is under way.'
-  if (isAgain && was?.from === sessionId && was.step === 'asked' && was.target === target) return confirm($, { isHeld })
+  // The command again is the yes only to a question put in the last two minutes: an older one is asked anew.
+  const isFresh = was?.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
+  if (isAgain && isFresh && was?.from === sessionId && was.step === 'asked' && was.target === target) return confirm($, { isHeld })
   const plan = await planOf($, target)
   if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command)
   if (plan.kind === 'ask') {
     askedKey = plan.key
+    const at = await $.clock.now()
     await update($, switching, () => ({
       from: sessionId,
       step: 'asked' as const,
+      at,
       text: plan.text,
       ...(target === undefined ? {} : { target }),
       ...(plan.pid === undefined ? {} : { pid: plan.pid }),
@@ -2503,6 +2518,7 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       // What `claude agents` said named the chat leaving under this process: asked afresh from here.
       liveAsk = undefined
+      liveGen += 1
       await update($, live, () => null).catch(() => undefined)
       await update($, kept, () => null)
       await update($, answered, () => null)

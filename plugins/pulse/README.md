@@ -287,10 +287,10 @@ background shell or a workflow run going; elsewhere: what `claude agents`
 says) or `idle`. The live chats come first, sorted as recon sorts them (the
 chats that need you first, then the latest active, then by id), then the
 ended ones under their own rule, the latest first, 10 at most. A chat whose
-record has no end and that `claude agents` does not list has ended (its
-process died) once it has been quiet 10 minutes with no turn running; until
-then it is `?`, since `claude agents` does not list a headless `claude -p`
-run either. The rest of the row is how the chat stands (`◆` needs you,
+record has no end and that `claude agents` does not list is `?`: its process
+may have died, or it runs where `claude agents` does not look (a headless
+`claude -p` run is not listed), so it is never loaded here; picking it offers
+its resume command to run once you know it is closed. The rest of the row is how the chat stands (`◆` needs you,
 `▶` working or with agents or workflow runs out, `✖` its last turn failed,
 `·` quiet), its product and title (its name, else its board's title), its
 board's symbols counted, then its question, else its swarm (its agents out,
@@ -341,7 +341,7 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
 - A number in `/pulse --switch <n>` is one the list last drew a row for
   (not one under `+N more`, nor an ended chat above the prompt, where those
   are not drawn); before it has drawn any, there is none to pick. `/pulse --switch` and `/pulse
-  --new` ask in the pane, which they show on
+  --new` ask in the pane (the command again is the yes for two minutes), which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.
 - After a switch the pane shows the chat now here, and its record is

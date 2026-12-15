@@ -10,12 +10,6 @@ export type Where = 'here' | 'open' | 'ended' | 'unknown'
 /** One chat as the switcher numbers it, from 1, with where it runs and whether this process can load it. */
 export type Pick = { place: number; chat: Chat; where: Where; live?: Live; isSameProject: boolean }
 
-// How long a chat that never said it ended, and that `claude agents` does not
-// list, must have been quiet before it counts as ended: a process that died
-// says nothing, but `claude agents` does not list a headless `claude -p` run
-// either (measured on 2.1.347), and that one may still be going.
-export const QUIET_MS = 10 * 60_000
-
 // A session id offered in a command: UUID-shaped, so it can never paste as a flag.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // What a folder in a command may not hold: a backslash, which fish reads
@@ -60,25 +54,24 @@ export const liveOf = (stdout: string): Live[] | undefined => {
 }
 
 /**
- * Where a chat runs, at `now`. This chat is here. A chat `claude agents`
- * lists is open in another process. A record that says it ended is ended. A
- * chat neither says ended, and `claude agents` does not list, has ended once
- * it has been quiet `QUIET_MS` and has no turn running (its process died);
- * until then, as where `claude agents` has not said, it is not known.
+ * Where a chat runs. This chat is here. A chat `claude agents` lists is open
+ * in another process. A record that says it ended is ended. Any other is not
+ * known: its process may have died, or it may run where `claude agents` does
+ * not look (a headless `claude -p` run, measured on 2.1.347; an SDK host; an
+ * older Claude Code), and a chat that may be live is never loaded here.
+ * `now` is kept for callers; where runs on no clock.
  */
 export const whereOf = (
   chat: Chat,
   self: string,
   live: LiveChats | null | undefined,
-  now: number,
+  _now = 0,
 ): { where: Where; live?: Live } => {
   if (chat.sessionId === self) return { where: 'here' }
   const found = live?.rows?.find(row => row.sessionId === chat.sessionId)
   if (found !== undefined) return { where: 'open', live: found }
-  if (chat.isEnded === true) return { where: 'ended' }
-  const isQuiet = chat.turn !== 'working' && now - chat.lastAt >= QUIET_MS
 
-  return { where: live?.rows !== null && live?.rows !== undefined && isQuiet ? 'ended' : 'unknown' }
+  return { where: chat.isEnded === true ? 'ended' : 'unknown' }
 }
 
 /**

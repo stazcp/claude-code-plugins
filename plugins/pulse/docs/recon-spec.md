@@ -128,9 +128,9 @@ chat here. recon never does this; it is read-only, and shows the same "running w
   `claude agents --json` lists it), `ended`, or `?` while `claude agents` can't say; its digit (1-9) picks it. A
   live chat says `busy` or `idle` (here: a turn, subagents, background shells or workflow runs going; elsewhere:
   `claude agents`'s status). Live chats first, as recon sorts them, then the ended ones (10 at most), the latest
-  first. A record with no `endedAt` that `claude agents` does not list is ended (its process died) once quiet 10
-  minutes with no turn running, and `?` until then: `claude agents` does not list a headless `claude -p` run
-  (measured on 2.1.347).
+  first. A record with no `endedAt` that `claude agents` does not list is `?`, never loaded: its process may have
+  died, or it runs where `claude agents` does not look (a headless `claude -p` run is not listed, measured on 2.1.347).
+  Picking it offers the resume command, to run once the person knows it is closed.
 - **This project only.** `$.session.load({ id })` resumes only a chat of this project (the folder its transcript is
   in). Another project's chat is dim, and picking it offers the recon command to copy (`cd '<cwd>' && claude
   --resume <id>`, same safety rules: UUID-shaped id, no backslash or control character in the folder).
@@ -150,7 +150,7 @@ chat here. recon never does this; it is read-only, and shows the same "running w
   folder.
 - **`/pulse --switch <n or id>`** (the number in the list, the id, or a unique start of it) and **`/pulse --new`**,
   answered by the mod with no model turn. Where they ask, they show the pane on the all-chats view; the same
-  command again, or `y` there, is the yes. The switch itself starts once the command has answered. A number is the
+  command again (within two minutes of the question), or `y` there, is the yes. The switch itself starts once the command has answered. A number is the
   one the list last drew a row for, never one read afresh.
 
 ### Switching state
