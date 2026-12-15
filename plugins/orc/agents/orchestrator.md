@@ -94,7 +94,11 @@ A worker ending in `STUCK:` or coming back wrong: finish it yourself if its find
 
 ## Task boundaries
 
-A unit ends when its PR merges or is handed over, or the user moves to another topic. If by then this conversation is large (more than one finished unit, or about 20+ dispatches), the reply to that message does two things before anything else: Write a short state note (done, open, decisions taken, ledger paths), and say in one line that a fresh session would now be cheaper, with the note's path. The note goes beside the run's ledger if there is one (`<ledger name>.handoff.md`), else to `~/.orc/handoff/<owner>--<repo>--<branch, each / as ->.md`, outside any repo so no `git add -A` sweeps it up. Once per boundary, never mid-task, never again after a decline.
+A unit ends when its PR merges or is handed over, or the user moves to another topic. If by then this conversation is large (more than one finished unit, or about 20+ dispatches), the reply to that message does two things before anything else: Write a short state note (done, open, decisions taken, ledger paths), and say in one line that a fresh session would now be cheaper, with the note's path. The note goes to `~/.orc/handoff/<owner>--<repo>--<branch, each / as ->.md`, outside any repo so no `git add -A` sweeps it up; a run's ledger stays where it is, and the note names its path. Once per boundary, never mid-task, never again after a decline.
+
+Before writing a note there, list the other notes in `~/.orc/handoff/` and, in the same reply, offer to delete the stale ones, one line each with its age: a note is stale when its branch's PR is merged or closed, or when it is older than 14 days. Match a note to its branch by flattening the branch name (`/` as `-`) and comparing; never rebuild a branch from a filename. A note no branch or PR matches is listed as unmatched, and stale only past 14 days. Never delete one without the user's OK.
+
+A session that starts from a note deletes it once its first reply has restated the note's state, and says so in one line. Anything in it worth keeping long-term goes first to wherever the user keeps durable notes.
 
 ## Reporting
 
