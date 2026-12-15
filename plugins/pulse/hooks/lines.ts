@@ -1312,6 +1312,20 @@ export const chatsOf = (
   })
 
 /**
+ * The chats the all-chats view draws a row for: the live ones up to `ROWS`
+ * (a few above the prompt), then the ended ones up to `ENDED_ROWS` (none
+ * above the prompt). A number past those picks nothing.
+ */
+export const shownOf = (picks: readonly Pick[], isShort = false) => {
+  const live = picks.filter(pick => pick.where !== 'ended')
+  const ended = picks.filter(pick => pick.where === 'ended')
+  const shownLive = isShort ? live.slice(0, SHORT + 2) : live.slice(0, ROWS)
+  const shownEnded = isShort ? [] : ended.slice(0, ENDED_ROWS)
+
+  return { live, ended, shownLive, shownEnded, shown: [...shownLive, ...shownEnded] }
+}
+
+/**
  * The switcher's lines: its question in a frame with its yes and no, a line
  * while a switch is under way, or what came of one, with the command to copy
  * where it offers one.
@@ -1369,10 +1383,7 @@ export const allOf = (
   }: { width: number; now: number; isShort: boolean; switching?: Switching; isHereBusy?: boolean },
 ): Line[] => {
   const [head] = paneOf(held, { width, isCompact: false, isShort })
-  const live = picks.filter(pick => pick.where !== 'ended')
-  const ended = picks.filter(pick => pick.where === 'ended')
-  const shownLive = isShort ? live.slice(0, SHORT + 2) : live.slice(0, ROWS)
-  const shownEnded = isShort ? [] : ended.slice(0, ENDED_ROWS)
+  const { live, ended, shownLive, shownEnded } = shownOf(picks, isShort)
   const more = (all: readonly Pick[], shown: readonly Pick[]): Line[] =>
     all.length > shown.length ? [{ spans: [{ text: `+${all.length - shown.length} more`, isDim: true }] }] : []
   const rows = (shown: readonly Pick[]) => chatsOf(shown, { width, now, isHereBusy })

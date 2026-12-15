@@ -160,11 +160,11 @@ test('a chat open in another process is ended there only after a yes that names 
   expect(kills()).toEqual([])
   expect(loads).toEqual([])
 
-  // Yes: the process is ended, seen gone, and only then is the chat loaded.
+  // Yes: the process is reached, ended, seen gone, and only then is the chat loaded.
   await ui.press({ key: `chat-${OPEN}` })
   await ui.press({ key: 'switch-yes' })
   await ui.unmount()
-  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
   expect(loads).toEqual([{ id: OPEN }])
 })
 
@@ -293,7 +293,7 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
   expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^"Filters" is open/)
   expect(loads).toEqual([])
   await clock.settle()
-  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
   expect(loads).toEqual([{ id: OPEN }])
 })
 
@@ -386,8 +386,38 @@ test('nothing is ended while something here waits on the person, and a switch st
   world.doing = undefined
   await ui.press({ key: `chat-${OPEN}` })
   await ui.press({ key: 'switch-yes' })
-  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
   expect(loads).toEqual([{ id: OPEN }])
   expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}. Its other terminal was ended: pick it again to load it here.`)
+  await ui.unmount()
+})
+
+test('this process is never ended, even where `claude agents` lists a chat under it', CLOSED, async ($, on) => {
+  const { kills, loads, world } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  // As the yes goes, the list names the open chat under this very process.
+  world.live = [{ sessionId: SESSION, pid: 100, status: 'idle' }, { sessionId: OPEN, pid: 100, status: 'busy' }]
+  await ui.press({ key: 'switch-yes' })
+  expect((await body($, ui))[0]).toBe('"Filters" is open in process 100 now, not 4242: nothing ended. Pick it again.')
+  await ui.press({ key: 'switch-no' })
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  await ui.unmount()
+  expect((await body($))[0]).toBe('"Filters" is listed under this very process: nothing ended.')
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
+})
+
+test('another project’s chat still open elsewhere is offered its command with a warning', CLOSED, async ($, on) => {
+  const { world } = seeded($, on)
+  world.live = [...(world.live ?? []), { sessionId: AWAY, pid: 777, status: 'idle' }]
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${AWAY}` })
+  expect((await body($, ui))[0]).toBe(
+    `"Billing" is in another project, which this terminal can't load. It is open in another terminal (process 777): close it there first, or two processes write one transcript. To resume it, run this in a terminal of its own:`,
+  )
   await ui.unmount()
 })

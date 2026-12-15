@@ -139,7 +139,8 @@ chat here. recon never does this; it is read-only, and shows the same "running w
 - **Switching to a chat open elsewhere** asks first, naming its pid and what ends with it, from its record
   (`auto.agentsOut`, `auto.shells`, `agents.workflows`; a record without `shells` says they are not known). On a
   yes, first what can still say no (nothing here waiting on the person, `claude agents` answering, the pid still
-  holding that chat, this still the chat asked in), then this chat's turn is stopped if asked about, then `kill <pid>`, then up to 10 s of
+  holding that chat and not being this process, `kill -0` reaching it, this still the chat asked in; the pid is
+  checked again just before the kill), then this chat's turn is stopped if asked about, then `kill <pid>`, then up to 10 s of
   `kill -0` until it has exited, then `claude agents` again, which must not list the chat. Only then is it loaded.
   A background session (`kind` other than `interactive`) is not ended from here. **Never load a chat that is still
   live**, and never load anything while `claude agents` can't say. A kill that is

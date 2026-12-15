@@ -317,7 +317,7 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   when it belongs to this project (the folder its transcript is kept in).
   Another project's chat has its button dim; picking it shows
   `cd '<folder>' && claude --resume <id>` to copy (`c: copy`) and run in a
-  terminal of its own. As recon does, the command is offered only for a
+  terminal of its own, with a warning where it is still open somewhere. As recon does, the command is offered only for a
   UUID-shaped id and a folder with no backslash.
 - **Leaving this chat** is free while nothing runs in it. With a turn,
   subagents, background shells or workflow runs going, it asks first and
@@ -330,14 +330,16 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   and loads the chat only once `claude agents` no longer lists it. Before
   anything is stopped or ended it checks what can still say no: nothing
   here waits on you (a permission prompt, a dialog), `claude agents`
-  answers, and the pid still holds that chat. A background session (one
+  answers, the pid still holds that chat and is not this process, and
+  `kill -0` can reach it; the pid is checked again just before the kill. A background session (one
   `claude agents` lists as other than interactive) is not ended from here. Two
   processes never write one transcript: where `claude agents` can't say
   (missing, or failing), nothing is loaded at all, an ended chat included.
   Where the kill is refused (a sandbox, say), it says so and offers the
   command to copy instead.
-- A number in `/pulse --switch <n>` is the one the list last showed; before
-  it has shown any, there is none to pick. `/pulse --switch` and `/pulse
+- A number in `/pulse --switch <n>` is the one the list last showed, and
+  only one with a row (not one under `+N more`); before it has shown any,
+  there is none to pick. `/pulse --switch` and `/pulse
   --new` ask in the pane, which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.

@@ -26,7 +26,7 @@ import type {
   Worktree,
   Worktrees,
 } from '../types'
-import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, sortChats, toolOf } from './lines'
+import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, shownOf as rowsShown, sortChats, toolOf } from './lines'
 import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
@@ -1580,9 +1580,17 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
   if (pick.where === 'here') return { kind: 'note', text: `Already here: ${name} is this chat.` }
   const command = resumeOf(pick.chat.cwd, pick.chat.sessionId)
   if (!pick.isSameProject) {
+    // Resumed elsewhere while it is still open, two processes would write one transcript.
+    const live_ =
+      pick.where === 'open'
+        ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
+        : pick.where === 'unknown'
+          ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
+          : ''
+
     return command === undefined
-      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.` }
-      : { kind: 'note', text: `${name} is in another project, which this terminal can't load. To resume it, run this in a terminal of its own:`, command }
+      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.${live_}` }
+      : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_} To resume it, run this in a terminal of its own:`, command }
   }
   if (pick.where === 'unknown') {
     const why =
@@ -1655,6 +1663,15 @@ const isWaiting = async ($: EngineInterface) => {
 const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
   if (isGoing) return 'A switch is under way.'
   isGoing = true
+  try {
+    return await going($, plan)
+  } finally {
+    isGoing = false
+  }
+}
+
+/** `goTo`'s work, while it holds the switch. */
+const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
   const from = await $.session.id()
   const target = plan.target?.chat.sessionId
   const name = plan.target === undefined ? 'a new chat' : `"${chatName(plan.target.chat)}"`
@@ -1682,6 +1699,22 @@ const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go'
 
         return await say(`${name} is open in process ${row.pid} now${not}: nothing ended. Pick it again.`)
       }
+      // Never this process's own: a list that still names its last chat under it is wrong, not a target.
+      const own = open.rows.find(one => one.sessionId === from)?.pid
+      if (row !== undefined && row.pid === own) return await say(`${name} is listed under this very process: nothing ended.`)
+      if (row !== undefined && row.kind !== undefined && row.kind !== 'interactive') {
+        return await say(`${name} runs as a ${row.kind} session, which pulse does not end: nothing switched.`)
+      }
+      // That the process can be told at all, before this chat's turn is stopped for it.
+      if (row !== undefined) {
+        const reach = await $.process.run(['kill', '-0', String(row.pid)]).catch(() => undefined)
+        if (reach?.exitCode !== 0) {
+          const why = reach?.stderr.trim().split('\n')[0] || 'refused'
+          const close = command === undefined ? ' Close it there, then resume it here.' : ' Close it there, then run this:'
+
+          return await say(`Could not reach process ${row.pid} (${why}).${close}`, command)
+        }
+      }
     }
     if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: nothing switched.')
     if (await read($, isWorking)) {
@@ -1691,6 +1724,14 @@ const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go'
       if (turn === undefined) return await say('A turn is running here: stop it (Esc), then switch.')
       await $.turn.abort({ turnId: turn }).catch(() => undefined)
       if (!(await until($, async () => !(await read($, isWorking))))) return await say('The turn here did not stop: nothing switched.')
+    }
+    if (row !== undefined) {
+      // The pid still holds the chat as the kill goes: a turn's stop may have taken a while.
+      const now = await liveNow($, 0)
+      const still = now.rows?.find(one => one.sessionId === target)
+      if (now.rows === null) return await say(`Can't tell whether ${name} is still open (claude agents did not answer): nothing ended.`)
+      if (still !== undefined && still.pid !== row.pid) return await say(`${name} is open in process ${still.pid} now, not ${row.pid}: nothing ended. Pick it again.`)
+      if (still === undefined) row = undefined
     }
     if (row !== undefined) {
       const killed = await $.process
@@ -1730,8 +1771,6 @@ const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go'
     return target === undefined ? 'New chat started.' : `Switched to ${name}.`
   } catch (error) {
     return await short(`Not switched: ${error instanceof Error ? error.message : String(error)}.`)
-  } finally {
-    isGoing = false
   }
 }
 
@@ -2295,7 +2334,8 @@ const switchTo = async ($: EngineInterface, said: string) => {
   const isNumber = /^\s*\d+\s*$/.test(said)
   const picks = isNumber ? await picksHeld($) : await picksNow($)
   if (picks === undefined) return 'No list to pick from yet: /pulse --all shows the chats, numbered.'
-  const found = pickBy(picks, said)
+  // Only a chat the list has a row for: a number under `+N more` was never on screen.
+  const found = pickBy(isNumber ? rowsShown(picks).shown : picks, said)
   if (found === undefined) return `No chat ${said.trim()} in the list: /pulse --all shows them, numbered.`
 
   return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true }))
