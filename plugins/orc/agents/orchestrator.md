@@ -98,7 +98,7 @@ A unit ends when its PR merges or is handed over, or the user moves to another t
 
 Before writing a note there, list the other notes in `~/.orc/handoff/` and, in the same reply, offer to delete the stale ones, one line each with its age: a note is stale when its branch's PR is merged or closed, or when it is older than 14 days. Match a note to its branch by flattening the branch name (`/` as `-`) and comparing; never rebuild a branch from a filename. A note no branch or PR matches is listed as unmatched, and stale only past 14 days. Never delete one without the user's OK.
 
-A session that starts from a note deletes it once its first reply has restated the note's state, and says so in one line. Anything in it worth keeping long-term goes first to wherever the user keeps durable notes.
+A session that starts from a note reads it, deletes it, then replies: the reply restates the note's state (done, open, decisions) in text the user sees, never only in thinking, and says in one line that the note is deleted. Anything in it worth keeping long-term goes first to wherever the user keeps durable notes.
 
 ## Reporting
 
