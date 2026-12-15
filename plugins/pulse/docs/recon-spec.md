@@ -128,7 +128,9 @@ chat here. recon never does this; it is read-only, and shows the same "running w
   `claude agents --json` lists it), `ended`, or `?` while `claude agents` can't say; its digit (1-9) picks it. A
   live chat says `busy` or `idle` (here: a turn, subagents, background shells or workflow runs going; elsewhere:
   `claude agents`'s status). Live chats first, as recon sorts them, then the ended ones (10 at most), the latest
-  first. A record with no `endedAt` that `claude agents` does not list is ended (its process died).
+  first. A record with no `endedAt` that `claude agents` does not list is ended (its process died) once quiet 10
+  minutes with no turn running, and `?` until then: `claude agents` does not list a headless `claude -p` run
+  (measured on 2.1.347).
 - **This project only.** `$.session.load({ id })` resumes only a chat of this project (the folder its transcript is
   in). Another project's chat is dim, and picking it offers the recon command to copy (`cd '<cwd>' && claude
   --resume <id>`, same safety rules: UUID-shaped id, no backslash or control character in the folder).
@@ -136,16 +138,19 @@ chat here. recon never does this; it is read-only, and shows the same "running w
   going it asks first and names them. A yes stops the turn (`$.turn.abort`) and waits for it to end.
 - **Switching to a chat open elsewhere** asks first, naming its pid and what ends with it, from its record
   (`auto.agentsOut`, `auto.shells`, `agents.workflows`; a record without `shells` says they are not known). On a
-  yes: `claude agents` is asked again and the pid must still hold that chat, then `kill <pid>`, then up to 10 s of
+  yes, first what can still say no (nothing here waiting on the person, `claude agents` answering, the pid still
+  holding that chat, this still the chat asked in), then this chat's turn is stopped if asked about, then `kill <pid>`, then up to 10 s of
   `kill -0` until it has exited, then `claude agents` again, which must not list the chat. Only then is it loaded.
-  **Never load a chat that is still live**, and never load anything while `claude agents` can't say. A kill that is
+  A background session (`kind` other than `interactive`) is not ended from here. **Never load a chat that is still
+  live**, and never load anything while `claude agents` can't say. A kill that is
   refused (a sandbox) says so and offers the command to copy.
 - **New chat:** `+`, or `/pulse --new`. `$.session.load({})` is refused by a host check on 2.1.347 ("takes { id },
   { messages } or both"), so pulse falls back to `{ messages: [] }`, which is `/clear`: a new session id in this
   folder.
 - **`/pulse --switch <n or id>`** (the number in the list, the id, or a unique start of it) and **`/pulse --new`**,
   answered by the mod with no model turn. Where they ask, they show the pane on the all-chats view; the same
-  command again, or `y` there, is the yes. The switch itself starts once the command has answered.
+  command again, or `y` there, is the yes. The switch itself starts once the command has answered. A number is the
+  one the list last showed, never one read afresh.
 
 ### Switching state
 

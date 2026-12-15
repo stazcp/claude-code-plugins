@@ -1352,7 +1352,8 @@ export const switchingOf = (switching: Switching): Line[] => {
 
 /**
  * The all-chats view: the head on its band, the switcher's question or note,
- * then every live chat under a rule, the ended ones under their own, and the
+ * then every live chat (or one not known to be ended) under a rule, the ended
+ * ones under their own, and the
  * new-chat button. Above the prompt, where rows are scarce, the ended ones
  * are left out.
  */

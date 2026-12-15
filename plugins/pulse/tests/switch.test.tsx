@@ -102,7 +102,7 @@ test('what runs in a chat is said in words, and a chat is named by its number, i
   expect(runningOf({ shells: 1 })).toBe('1 background shell')
   expect(runningOf({ isTurn: true, agents: 2, shells: 1 })).toBe('a turn, 2 subagents and 1 background shell')
   const chat = (sessionId: string): Chat => ({ sessionId, product: 'p', title: '', turn: 'idle', syms: [], agentsOut: 0, lastTurnAt: '', lastAt: 0 })
-  const picks = picksOf([chat('abcd-1'), chat('abcd-2'), chat('ef01-3')], { self: 'abcd-1', live: { at: 0, rows: [] } })
+  const picks = picksOf([chat('abcd-1'), chat('abcd-2'), chat('ef01-3')], { self: 'abcd-1', now: 0, live: { at: 0, rows: [] } })
   expect(pickBy(picks, '2')?.chat.sessionId).toBe('abcd-2')
   expect(pickBy(picks, 'ef01-3')?.chat.sessionId).toBe('ef01-3')
   expect(pickBy(picks, 'ef01')?.chat.sessionId).toBe('ef01-3')
@@ -138,7 +138,7 @@ test('picking an ended chat of this project while nothing runs here resumes it a
   await ui.press({ key: `chat-${ENDED}` })
   expect(loads).toEqual([{ id: ENDED }])
   // A hook that vetoes the load is taken at its word: the pane says so.
-  expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}`)
+  expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}.`)
   await ui.press({ key: 'switch-no' })
   await ui.unmount()
 })
@@ -222,11 +222,11 @@ test('where `claude agents` cannot say, no chat is loaded, not even one its reco
 
   await ui.press({ key: `chat-${OPEN}` })
   expect((await body($, ui))[0]).toBe(
-    `Can't tell whether "Filters" is open in another terminal (claude agents did not answer), so it is not loaded here.`,
+    `Can't tell whether "Filters" is still open somewhere (claude agents did not answer), so it is not loaded here.`,
   )
   await ui.press({ key: `chat-${ENDED}` })
   await ui.unmount()
-  expect((await body($))[0]).toBe(`Can't tell whether "Old search" is open elsewhere (claude agents did not answer): nothing loaded.`)
+  expect((await body($))[0]).toBe(`Can't tell whether "Old search" is open elsewhere (claude agents did not answer): nothing switched.`)
   expect(loads).toEqual([])
 })
 
@@ -277,6 +277,8 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
   const { clock, loads, kills, panes } = seeded($, on)
   await $.session.start(START)
   expect(await pulse($, '--switch')).toMatch(/^Usage: /)
+  expect(await pulse($, '--switch 9')).toBe('No list to pick from yet: /pulse --all shows the chats, numbered.')
+  await pulse($, '--all')
   expect(await pulse($, '--switch 9')).toBe('No chat 9 in the list: /pulse --all shows them, numbered.')
 
   // Open elsewhere: asked in the pane, which comes up on every chat.
@@ -298,6 +300,9 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
 test('/pulse --switch by number switches to a free chat at once, and /pulse --new starts one', CLOSED, async ($, on) => {
   const { clock, loads } = seeded($, on)
   await $.session.start(START)
+  // A number is the one the list showed: none before it has.
+  expect(await pulse($, '--switch 3')).toBe('No list to pick from yet: /pulse --all shows the chats, numbered.')
+  await pulse($, '--all')
   expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
   await clock.settle()
   expect(loads).toEqual([{ id: ENDED }])
@@ -321,4 +326,68 @@ test('the record carries the background shells the session lists and the process
   } as never)
   await clock.settle()
   expect(recorded().auto.shells).toBe(1)
+})
+
+test('a chat that never said it ended and that `claude agents` does not list is not known until it has been quiet a while', CLOSED, async ($, on) => {
+  const { loads, writes } = seeded($, on)
+  // A headless run, which `claude agents` does not list: active a minute ago.
+  const HEADLESS = '3e8d9f4b-0000-4000-8000-00000000c004'
+  writes.set(fileOf(HEADLESS), recordOf(HEADLESS, { name: 'Nightly', updatedAt: ago(MINUTE) }))
+  // A process that died twenty minutes ago, with no end said.
+  const DEAD = '4f9e0a5c-0000-4000-8000-00000000d005'
+  writes.set(
+    fileOf(DEAD),
+    recordOf(DEAD, { name: 'Crashed', updatedAt: ago(20 * MINUTE), auto: { turn: 'idle', agentsOut: 0, lastTurnAt: ago(20 * MINUTE) } }),
+  )
+  await $.session.start(START)
+  const ui = await allChats($)
+  const lines = await body($, ui)
+  expect(lines.find(line => line.includes('Nightly'))).toMatch(/^\[3: \?\]/)
+  expect(lines.find(line => line.includes('Crashed'))).toMatch(/^\[\d: ended\]/)
+  await ui.press({ key: `chat-${HEADLESS}` })
+  expect((await body($, ui))[0]).toBe(
+    'Can\'t tell whether "Nightly" is still open somewhere (its record has no end, and it was active lately where claude agents does not look, such as a claude -p run), so it is not loaded here.',
+  )
+  await ui.press({ key: 'switch-no' })
+  await ui.press({ key: `chat-${DEAD}` })
+  await ui.unmount()
+  expect(loads).toEqual([{ id: DEAD }])
+})
+
+test('a background session is not ended from here', CLOSED, async ($, on) => {
+  const { kills, loads } = seeded($, on, {
+    live: [
+      { sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' },
+      { sessionId: OPEN, pid: 4242, status: 'busy', kind: 'background' },
+    ],
+  })
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.unmount()
+  expect((await body($))[0]).toBe(
+    '"Filters" runs as a background session (process 4242), which pulse does not end: stop it with claude agents, then switch.',
+  )
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
+})
+
+test('nothing is ended while something here waits on the person, and a switch stopped after the kill says how to finish it', CLOSED, async ($, on) => {
+  const { kills, loads, world } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  world.doing = 'waiting'
+  await ui.press({ key: 'switch-yes' })
+  expect((await body($, ui))[0]).toBe('Something here waits on you (a prompt or a dialog): answer it, then switch.')
+  expect(kills()).toEqual([])
+
+  // The load vetoed once the other process is ended: picking it again finishes it.
+  world.doing = undefined
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  expect(kills()).toEqual(['4242', '-0 4242'])
+  expect(loads).toEqual([{ id: OPEN }])
+  expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}. Its other terminal was ended: pick it again to load it here.`)
+  await ui.unmount()
 })

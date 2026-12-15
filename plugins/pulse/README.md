@@ -287,8 +287,10 @@ background shell or a workflow run going; elsewhere: what `claude agents`
 says) or `idle`. The live chats come first, sorted as recon sorts them (the
 chats that need you first, then the latest active, then by id), then the
 ended ones under their own rule, the latest first, 10 at most. A chat whose
-record has no end but that `claude agents` does not list has ended too (its
-process died). The rest of the row is how the chat stands (`◆` needs you,
+record has no end and that `claude agents` does not list has ended (its
+process died) once it has been quiet 10 minutes with no turn running; until
+then it is `?`, since `claude agents` does not list a headless `claude -p`
+run either. The rest of the row is how the chat stands (`◆` needs you,
 `▶` working or with agents or workflow runs out, `✖` its last turn failed,
 `·` quiet), its product and title (its name, else its board's title), its
 board's symbols counted, then its question, else its swarm (its agents out,
@@ -325,12 +327,18 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   what ends with it, from its record: its subagents, background shells and
   workflow runs. On a yes it ends that process (`kill <pid>`, after checking
   the pid still holds that chat), waits up to 10 seconds for it to exit,
-  and loads the chat only once `claude agents` no longer lists it. Two
+  and loads the chat only once `claude agents` no longer lists it. Before
+  anything is stopped or ended it checks what can still say no: nothing
+  here waits on you (a permission prompt, a dialog), `claude agents`
+  answers, and the pid still holds that chat. A background session (one
+  `claude agents` lists as other than interactive) is not ended from here. Two
   processes never write one transcript: where `claude agents` can't say
   (missing, or failing), nothing is loaded at all, an ended chat included.
   Where the kill is refused (a sandbox, say), it says so and offers the
   command to copy instead.
-- `/pulse --switch` and `/pulse --new` ask in the pane, which they show on
+- A number in `/pulse --switch <n>` is the one the list last showed; before
+  it has shown any, there is none to pick. `/pulse --switch` and `/pulse
+  --new` ask in the pane, which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.
 - After a switch the pane shows the chat now here, and its record is
