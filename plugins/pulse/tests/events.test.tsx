@@ -69,6 +69,30 @@ test('a question is asked when the board asks it, and answered by the person’s
   ])
 })
 
+test('a prompt that lands while the record is being written answers the question once, and asks it no more', CLOSED, async ($, on) => {
+  const { clock, events, world } = host($, on, REPO)
+  await $.session.start(START)
+  await $.turn.complete(TURN)
+  await clock.settle()
+
+  // A write that has read the board, its question still open, and is slow to finish.
+  world.grepMs = 2_000
+  const writing = $.turn.complete(TURN)
+  await clock.advance(1_000)
+  await $.prompt.submit({ text: 'here', ...PERSON } as never)
+  await clock.advance(2_000)
+  await writing
+  world.grepMs = undefined
+  await clock.advance(1_000)
+  await $.prompt.submit({ text: 'and now this', ...PERSON } as never)
+  await clock.settle()
+
+  expect(events().filter(one => String(one.type).startsWith('question.')).map(one => one.type)).toEqual([
+    'question.asked',
+    'question.answered',
+  ])
+})
+
 test('an agent has its start and its end: type, model, outcome and cost', CLOSED, async ($, on) => {
   const { clock, events, world } = host($, on, REPO)
   await $.session.start(START)

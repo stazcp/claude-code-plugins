@@ -837,12 +837,33 @@ const shownOf = async ($: EngineInterface): Promise<PulseRecord | null> => {
   return isStale && held.board?.needsYou !== undefined ? { ...held, board: unasked(held.board) } : held
 }
 
+/**
+ * The question a kept record holds open for this chat: none when the record
+ * was written before the person's last prompt (`asked`), which closed it,
+ * though a write already under way put it back.
+ */
+const openOf = (
+  held: PulseRecord | null | undefined,
+  asked: { sessionId: string; at: number } | null,
+  sessionId: string,
+) => {
+  if (held?.sessionId !== sessionId) return undefined
+  const isStale = asked?.sessionId === sessionId && asked.at >= Date.parse(held.updatedAt)
+
+  return isStale ? undefined : held.board?.needsYou?.question
+}
+
 /** Notes the person's prompt: every question asked before it is closed. */
 const prompt = async ($: EngineInterface) => {
-  const [sessionId, at, held] = await Promise.all([$.session.id(), $.clock.now(), read($, kept)])
+  const [sessionId, at, held, was] = await Promise.all([
+    $.session.id(),
+    $.clock.now(),
+    read($, kept),
+    read($, prompted),
+  ])
   await update($, prompted, () => ({ sessionId, at }))
-  // A question the record still holds was open until now: this answers it.
-  const question = held?.sessionId === sessionId ? held.board?.needsYou?.question : undefined
+  // A question the record still holds open was open until now: this answers it.
+  const question = openOf(held, was, sessionId)
   if (question !== undefined) tell($, () => ({ type: 'question.answered', question }))
   await update($, kept, held =>
     held?.sessionId === sessionId && held.board?.needsYou !== undefined ? { ...held, board: unasked(held.board) } : held,
@@ -1038,7 +1059,11 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
     at,
   )
   // The sections, each keeping its time while its content is as last written.
-  const [worktrees, before] = await Promise.all([read($, trees).catch(() => null), read($, kept).catch(() => null)])
+  const [worktrees, before, wasAsked] = await Promise.all([
+    read($, trees).catch(() => null),
+    read($, kept).catch(() => null),
+    read($, prompted).catch(() => null),
+  ])
   const held = before?.sessionId === sessionId ? before : undefined
   // A new process (a resume, a restart) has none kept: the record on disk
   // knows when each section last changed.
@@ -1097,8 +1122,11 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
   // disk takes the file.
   await update($, kept, () => pulse).catch(() => undefined)
   // A question the record did not hold open before is asked now.
+  // Not one a prompt of the person's has closed since this write began: that
+  // prompt answered it, though the board was read before it came.
   const question = board?.needsYou?.question
-  if (question !== undefined && question !== held?.board?.needsYou?.question) {
+  const isAnswered = wasAsked?.sessionId === sessionId && wasAsked.at >= at
+  if (question !== undefined && !isAnswered && question !== openOf(held, wasAsked, sessionId)) {
     tell($, () => ({ type: 'question.asked', question }))
   }
   // A board has come: there is nothing left to say about asking for one.
@@ -1498,7 +1526,10 @@ const collect = async ($: EngineInterface) => {
     $.agent.list().catch(() => [] as AgentInfo[]),
   ])
   if (sessionId === ended || held?.sessionId !== sessionId) return
-  await treesNow($, sessionId, agentsOf(listed, []))
+  // In turn with the pane's own looks, so an older, slower read never lands over a newer one.
+  const read_ = surveying.then(() => treesNow($, sessionId, agentsOf(listed, [])))
+  surveying = read_.catch(() => undefined)
+  await read_
   const worktrees = await read($, trees)
   const sections = held.sections ?? []
   const next = sectionsOf(held.board, worktrees?.sessionId === sessionId ? worktrees.rows : [], held.updatedAt, sections)

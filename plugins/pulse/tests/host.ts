@@ -171,6 +171,10 @@ export type World = {
   eventsMs?: number
   /** How long the engine takes to list the agents, on the test's clock. */
   listMs?: number
+  /** How long reading the chat's name from its transcript takes, on the test's clock. */
+  grepMs?: number
+  /** How long each next `git status` in an agent's worktree takes, in turn: what it says is what the tree held as it was asked. */
+  treeMs?: number[]
 }
 
 /**
@@ -440,10 +444,15 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     if (program === 'git' && tree !== undefined) {
       if (args.includes('--show-toplevel')) return said(`${tree.top}\n`)
 
-      return said(args.includes('status') ? tree.status : undefined)
+      const status = tree.status
+      const ms = args.includes('status') ? world.treeMs?.shift() : undefined
+      if (ms !== undefined && ms > 0) await clock.sleep(ms)
+
+      return said(args.includes('status') ? status : undefined)
     }
     if (e.init?.cwd !== CWD) return said(undefined)
     if (program === 'grep') {
+      if (world.grepMs !== undefined && world.grepMs > 0) await clock.sleep(world.grepMs)
       const lines = (world.names ?? []).map(customTitle =>
         JSON.stringify({ type: 'custom-title', customTitle, sessionId: world.sessionId ?? SESSION }),
       )

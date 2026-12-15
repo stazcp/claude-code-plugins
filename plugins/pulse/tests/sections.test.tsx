@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { command } from './draw'
 import { BOARD, CLOSED, PR, REPO, SESSION, START, TURN, host } from './host'
 
 // The record's sections: what the pane shows, as generic rows a reader draws
@@ -93,6 +94,28 @@ test('a new process keeps the time of a section whose content has not changed', 
   const { pulse } = host($, on, { ...REPO, record })
   await $.session.start(START)
   expect(pulse().sections).toEqual([{ ...sections[0], at: earlier }])
+})
+
+test('an older, slower worktree read never lands over a newer one', CLOSED, async ($, on) => {
+  const { clock, pulse, world } = host($, on, REPO)
+  await $.session.start(START)
+  // The pane up: it looks every 3 s, pulse's own look every 5 s.
+  await command($)
+  await clock.advance(4_000)
+
+  // An agent at work in another worktree; pulse's own look (at 5 s) reads it, slowly.
+  world.agents = [{ id: 'a1', status: 'running', type: 'orc:tier-strong', cwd: AGENT_TREE }]
+  world.trees = { [AGENT_TREE]: { top: AGENT_TREE, status: '# branch.oid def\n# branch.head agent/parser\n' } }
+  world.treeMs = [3_000]
+  await clock.advance(2_500)
+
+  // Meanwhile the agent changes a file and the turn ends: the pane reads the worktrees afresh.
+  world.trees = { [AGENT_TREE]: { top: AGENT_TREE, status: '# branch.oid def\n# branch.head agent/parser\n1 .M N... x.ts\n' } }
+  await $.turn.complete(TURN)
+  await clock.advance(6_000)
+
+  const trees = pulse().sections.find((one: { id: string }) => one.id === 'trees')
+  expect(trees.rows.at(-1)).toEqual({ sym: '·', name: 'lumen-parser', fact: 'agent/parser · 1 changed' })
 })
 
 test('another chat in the process has sections of its own, never the last one’s', CLOSED, async ($, on) => {
