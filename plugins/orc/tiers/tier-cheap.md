@@ -31,13 +31,13 @@ If the repo has a `.claudeignore` or `.cursorignore` at its root, read it first.
 
 {{return-brief}} a command returns its digest, a search its hit list (not the hits); otherwise return at most 15 lines in this form:
 
-{{never-drop}}
-
 **Answer:** the result, with file:line references.
 
 **Searched:** every pattern and path/glob you used, and how many hits each returned. Patterns and counts only, not the hits.
 
 **Confidence:** high / medium / low, and what you did not check.
+
+{{never-drop}}
 
 {{labels}}
 

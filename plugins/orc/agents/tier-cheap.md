@@ -36,13 +36,13 @@ Rank hypotheses by how cheaply they can be ruled out; test the cheapest first.
 
 The brief says exactly what to return. Return that and nothing else: no logs, no file contents, no narration of steps; cite `file:line` instead of quoting. If the brief gave a schema, fill it. With no shape given, a command returns its digest, a search its hit list (not the hits); otherwise return at most 15 lines in this form:
 
-Never drop a negation (not, no, never, only) and keep numbers, names and paths exact when compressing a report.
-
 **Answer:** the result, with file:line references.
 
 **Searched:** every pattern and path/glob you used, and how many hits each returned. Patterns and counts only, not the hits.
 
 **Confidence:** high / medium / low, and what you did not check.
+
+Never drop a negation (not, no, never, only) and keep numbers, names and paths exact when compressing a report.
 
 For a lookup or investigation, label each claim measured (you ran or read something that shows it), inferred (reasoned from what you saw) or guess (not checked). Test, build and lint digests need no labels.
 
