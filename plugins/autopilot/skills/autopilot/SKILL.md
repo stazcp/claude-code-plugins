@@ -92,7 +92,8 @@ has answered.
    the working tree and fixing a finding is cheaper before it is a commit.
 
 Then open the ledger (§8) and record the ground, so a resume in a fresh session
-knows what this run is.
+knows what this run is. Before that first write, sweep the folder for other
+runs' stale ledgers (§8, *Stale ledgers*).
 
 ## 1. Resolve the repo's skills
 
@@ -293,8 +294,13 @@ finished.
 
 **Never run wrap on a PR that has not merged** — not on `needs-merge`, not on
 `pending-auto-merge`, not on `closed`. Merge-ready is not merged, and wrap on
-a closed PR removes a branch the user may still want to reopen. Record what
-wrap did, or why it did not run, in the ledger's `cleanup` field.
+a closed PR removes a branch the user may still want to reopen.
+
+**Once wrap reports the branch removed, delete this branch's ledger** and say
+so in one line. A merged PR has nothing to resume, so the ledger has done its
+job. If wrap kept the branch, or did not run, keep the ledger at
+`phase: done`; a later run's sweep (§8, *Stale ledgers*) offers it, since its
+PR has merged.
 
 ## 8. The ledger — what makes a resume possible
 
@@ -326,6 +332,22 @@ crashes mid-phase should be resumable from the ledger alone.
 and `--status`. Read it before the first write, and whenever one of those
 flags was passed.
 
+### Stale ledgers
+
+When a run starts (not on `--status`, which touches nothing), list the other
+ledgers in the `autopilot/` folder and, in the run's first report, offer once
+to delete the stale ones, one line each with its age: a ledger is stale when
+its branch's PR is merged or closed, or when it is older than 14 days (by the
+file's modified time, which every pass rewrites). Match a ledger to its PR by
+the `repo` and `pr` in its front matter, or by flattening the repo's PR branch
+names (`gh pr list --repo <repo> --state all --json headRefName,state`, each
+`/` as `-`) and comparing with the filename; never rebuild a branch from a
+filename. A ledger no PR matches is listed as unmatched, and stale only past
+14 days. Never delete one without the user's OK. `--yes` is not that OK: it
+is what autopilot passes to `/wrap` for this run's own branch, and says
+nothing about other runs' ledgers. Do not wait on the answer; carry on with
+the run and delete only the ones the user says yes to.
+
 ## 9. Reporting
 
 One line at each phase boundary, and nothing in between unless something
@@ -346,6 +368,7 @@ A run that saw the PR merge ends on the cleanup instead:
 ```text
   merged     #42 merged by a teammate, 14:05
   cleanup    /wrap --yes me/retry-budget — removed the worktree and the local branch
+  ledger     deleted acme--widgets--me-retry-budget.md
 ```
 
 - **Lead with the cause.** "The same finding came back after being fixed in

@@ -486,7 +486,10 @@ PR has merged, it runs `/wrap --yes <branch>` if you have
 
 The ledger, one file per run, lives outside every repo at
 `$SKILLZ_CONTEXT/autopilot/` (default `~/.config/skillz/autopilot/`), so a run
-in a fresh session can resume where the last one stopped.
+in a fresh session can resume where the last one stopped. Once `/wrap` removes
+a merged PR's branch, autopilot deletes that run's ledger. Each run starts by
+offering once to delete other runs' stale ledgers (PR merged or closed, or
+older than 14 days), and deletes none without your OK.
 
 ## codemap
 
