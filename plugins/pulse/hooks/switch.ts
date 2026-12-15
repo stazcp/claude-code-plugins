@@ -142,11 +142,14 @@ export const nameOf = (chat: Pick['chat']) => (chat.title === '' ? chat.product 
 
 /**
  * The chat a `/pulse --switch` names: by its number in the all-chats view,
- * by its id, or by the start of its id where that is no other chat's too.
+ * by its id, or by the start of its id (4 characters at least) where that is
+ * no other chat's too. A number no row has is tried as the start of an id.
  */
 export const pickBy = (picks: readonly Pick[], said: string): Pick | undefined => {
   const text = said.trim()
-  if (/^\d+$/.test(text)) return picks.find(one => one.place === Number(text))
+  // A number is a place; one no place has may still be the start of an id.
+  const placed = /^\d+$/.test(text) ? picks.find(one => one.place === Number(text)) : undefined
+  if (placed !== undefined) return placed
   const exact = picks.find(one => one.chat.sessionId === text)
   if (exact !== undefined || text.length < 4) return exact
   const starts = picks.filter(one => one.chat.sessionId.startsWith(text))

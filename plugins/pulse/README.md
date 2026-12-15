@@ -330,16 +330,17 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   and loads the chat only once `claude agents` no longer lists it. Before
   anything is stopped or ended it checks what can still say no: nothing
   here waits on you (a permission prompt, a dialog), `claude agents`
-  answers, the pid still holds that chat and is not this process, and
+  answers, the pid still holds that chat and is not this process (known
+  from the shell it starts, not from `claude agents`), and
   `kill -0` can reach it; the pid is checked again just before the kill. A background session (one
   `claude agents` lists as other than interactive) is not ended from here. Two
   processes never write one transcript: where `claude agents` can't say
   (missing, or failing), nothing is loaded at all, an ended chat included.
   Where the kill is refused (a sandbox, say), it says so and offers the
   command to copy instead.
-- A number in `/pulse --switch <n>` is the one the list last showed, and
-  only one with a row (not one under `+N more`); before it has shown any,
-  there is none to pick. `/pulse --switch` and `/pulse
+- A number in `/pulse --switch <n>` is one the list last drew a row for
+  (not one under `+N more`, nor an ended chat above the prompt, where those
+  are not drawn); before it has drawn any, there is none to pick. `/pulse --switch` and `/pulse
   --new` ask in the pane, which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.

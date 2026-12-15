@@ -183,6 +183,8 @@ export type World = {
   treeMs?: number[]
   /** What `claude agents --json` lists: the chats open in a process; absent where it cannot run. */
   live?: { sessionId: string; pid: number; status: string; kind?: string; cwd?: string }[]
+  /** This process's pid, as a shell it starts says its parent is; 100 when absent. */
+  pid?: number
   /** True to have `kill <pid>` refused, as a sandbox would. */
   isKillRefused?: boolean
   /** True for a process that takes no notice of `kill`: it stays listed and alive. */
@@ -493,6 +495,8 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     })
     const [program, ...args] = e.argv
     if (program === 'id' && args.join(' ') === '-u') return said(`${world.uid ?? UID}\n`)
+    // The shell's parent: this process, as the engine starts it.
+    if (program === 'sh' && args.join(' ') === '-c echo $PPID') return said(`${world.pid ?? 100}\n`)
     if (program === 'claude' && args.join(' ') === 'agents --json') {
       return world.live === undefined ? said(undefined, 'claude: command not found') : said(JSON.stringify(world.live))
     }

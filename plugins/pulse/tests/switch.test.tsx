@@ -279,6 +279,7 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
   expect(await pulse($, '--switch')).toMatch(/^Usage: /)
   expect(await pulse($, '--switch 9')).toBe('No list to pick from yet: /pulse --all shows the chats, numbered.')
   await pulse($, '--all')
+  await paneOn($, { bodyColumns: 160 })
   expect(await pulse($, '--switch 9')).toBe('No chat 9 in the list: /pulse --all shows them, numbered.')
 
   // Open elsewhere: asked in the pane, which comes up on every chat.
@@ -289,8 +290,10 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
   expect((await body($))[0]).toMatch(/^"Filters" is open/)
   expect(kills()).toEqual([])
 
-  // Again: the yes. It goes once the command has answered.
-  expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^"Filters" is open/)
+  // Again: the yes. It goes once the command has answered, and says so.
+  expect(await pulse($, `--switch ${OPEN}`)).toBe(
+    'Going ahead: "Filters" is open in another terminal (process 4242, busy). Switching ends it there, and its 2 subagents, 1 background shell and 1 workflow run with it.',
+  )
   expect(loads).toEqual([])
   await clock.settle()
   expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
@@ -303,6 +306,8 @@ test('/pulse --switch by number switches to a free chat at once, and /pulse --ne
   // A number is the one the list showed: none before it has.
   expect(await pulse($, '--switch 3')).toBe('No list to pick from yet: /pulse --all shows the chats, numbered.')
   await pulse($, '--all')
+  // Drawn, as the pane draws on screen: the numbers are the ones it showed.
+  await paneOn($, { bodyColumns: 160 })
   expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
   await clock.settle()
   expect(loads).toEqual([{ id: ENDED }])
@@ -420,4 +425,42 @@ test('another project’s chat still open elsewhere is offered its command with 
     `"Billing" is in another project, which this terminal can't load. It is open in another terminal (process 777): close it there first, or two processes write one transcript. To resume it, run this in a terminal of its own:`,
   )
   await ui.unmount()
+})
+
+test('a list that lags, naming another chat under this process, never ends it', CLOSED, async ($, on) => {
+  const { kills, loads, world } = seeded($, on, { pid: 100 })
+  await $.session.start(START)
+  // `claude agents` still names the chat this process held before under it, and not this one.
+  world.live = [{ sessionId: OPEN, pid: 100, status: 'idle' }]
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${OPEN}` })
+  await ui.press({ key: 'switch-yes' })
+  await ui.unmount()
+  expect((await body($))[0]).toBe('"Filters" is listed under this very process: nothing ended.')
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
+})
+
+test('a yes asked during one turn never stops a later one', CLOSED, async ($, on) => {
+  const { aborted, loads } = seeded($, on)
+  await $.session.start(START)
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${ENDED}` })
+  await $.turn.complete(TURN)
+  await $.turn.start({ text: 'and this', turnId: 't2' })
+  await ui.press({ key: 'switch-yes' })
+  // Asked again, about the turn running now.
+  expect((await body($, ui))[0]).toBe('Switch to "Old search"? This chat has a turn running; leaving it may stop them.')
+  expect(aborted).toEqual([])
+  expect(loads).toEqual([])
+  await ui.unmount()
+})
+
+test('a number in /pulse --switch is one the list drew: above the prompt, the ended chats have none', CLOSED, async ($, on) => {
+  seeded($, on)
+  await $.session.start(START)
+  await pulse($, '--all')
+  await paneOn($, { bodyColumns: 160, placement: 'inline' })
+  expect(await pulse($, '--switch 3')).toBe('No chat 3 in the list: /pulse --all shows them, numbered.')
 })

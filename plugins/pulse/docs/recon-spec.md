@@ -151,7 +151,7 @@ chat here. recon never does this; it is read-only, and shows the same "running w
 - **`/pulse --switch <n or id>`** (the number in the list, the id, or a unique start of it) and **`/pulse --new`**,
   answered by the mod with no model turn. Where they ask, they show the pane on the all-chats view; the same
   command again, or `y` there, is the yes. The switch itself starts once the command has answered. A number is the
-  one the list last showed, never one read afresh.
+  one the list last drew a row for, never one read afresh.
 
 ### Switching state
 
@@ -178,7 +178,9 @@ Seen on build 2.1.347, with a probe mod and scratch chats: `$.session.load({ id 
 command swaps the chat (`session.end` reason `resume`, no `session.start`), and the pane stays placed; an id of
 another project rejects ("no session of that id is saved for this project"); `{ messages: [] }` starts a new chat
 (`session.end` reason `clear`); `$.process.run(["kill", pid])` ends another interactive process, which exits
-cleanly, and `kill -0` then fails. A plugin's own `$.session.load` is not heard by its own `session.load` hook.
+cleanly, and `kill -0` then fails; `sh -c 'echo $PPID'` run by `$.process.run` prints the engine's own pid (the one
+`claude agents` lists), which pulse uses to never end its own process, apart from what `claude agents` says; after an
+in-process swap `claude agents` named the new chat under that pid at once. A plugin's own `$.session.load` is not heard by its own `session.load` hook.
 
 ## Swarms: agents and workflow runs (pulse 0.10.0; built)
 
