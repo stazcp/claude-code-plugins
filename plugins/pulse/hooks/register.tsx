@@ -11,8 +11,11 @@ import type {
   Panel,
   Pr,
   PrCache,
+  PulseEvent,
   PulseRecord,
   Runs,
+  Section,
+  SectionRow,
   Step,
   Unit,
   Usage,
@@ -144,6 +147,21 @@ const TOOL_LOOK = 4
 const WEEK_MS = 7 * 86_400_000
 // The most of a chat's record the all-chats view reads; a bigger file is no record.
 const RECORD_BYTES = 1_000_000
+// How often pulse looks again at what its record's sections say, pane up or
+// not: the worktrees, when the agents (or their folders) changed or a turn
+// has ended since. A look that finds them as they were writes nothing.
+const SECTIONS_MS = 5_000
+// Past this many bytes a chat's events file keeps its newest half.
+const EVENTS_BYTES = 1_000_000
+// The most one `$.fs.read` answers: a file larger than this is read by its tail.
+const READ_MOST = 4 * 1024 * 1024
+// The most agents whose start is held, waiting for their end.
+const STARTED = 1_000
+// `gh pr create`, and the address of the PR it prints.
+const PR_CREATE = /\bgh\s+pr\s+create\b/
+const PR_URL = /https:\/\/[\x21-\x7e]{1,2000}?\/pull\/\d+/g
+// A report's last line of this kind says how its agent ended.
+const OUTCOME = /^\s*(STUCK|NEEDS-USER):/gm
 
 const prCache = atom({ plugin: 'pulse', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
@@ -355,6 +373,11 @@ const refresh = async ($: EngineInterface, cwd: string, branch: string) => {
   const pr = ran?.exitCode === 0 ? prOf(ran.stdout) : null
   if (pr === null && !isNone) return false
   await keep(pr)
+  // Seen open, now merged: merged since this chat last asked.
+  const was = held?.pr
+  if (pr !== null && was !== undefined && was !== null && was.url === pr.url && was.state !== 'merged' && pr.state === 'merged') {
+    tell($, () => ({ type: 'pr.merged', url: pr.url }))
+  }
 
   return true
 }
@@ -547,6 +570,13 @@ const printedOf = (done: unknown, sessionId: string) => {
   return path
 }
 
+/** Tells of the PR a `gh pr create` call printed, from what `next(e)` gave back: the last address it printed. */
+const opened = ($: EngineInterface, done: unknown) => {
+  const { stdout } = ((done as { result?: unknown } | undefined)?.result ?? {}) as { stdout?: unknown }
+  const url = isText(stdout) ? [...stdout.matchAll(PR_URL)].at(-1)?.[0] : undefined
+  if (url !== undefined) tell($, () => ({ type: 'pr.opened', url }))
+}
+
 /**
  * The board file the chat's main conversation last said it wrote: learned
  * from its pulse call, or from the record an earlier run of this mod left.
@@ -566,6 +596,199 @@ const learnedOf = async ($: EngineInterface, sessionId: string, home: string) =>
 }
 
 const recordOf = (home: string, sessionId: string) => `${home}/.claude/pulse/sessions/${sessionId}.json`
+const eventsOf = (home: string, sessionId: string) => `${home}/.claude/pulse/sessions/${sessionId}.events.jsonl`
+
+/** A section without when it was computed: what two looks are compared by. */
+type Fresh = Omit<Section, 'at'>
+const contentOf = (sections: readonly (Section | Fresh)[]) =>
+  JSON.stringify(sections.map(({ at: _, ...rest }: Fresh & { at?: string }) => rest))
+
+/**
+ * What the pane shows, as sections any reader draws: the board's summary, the
+ * board (its queue, then its steps) and the worktrees the chat and its agents
+ * work in, each only while it has something to say. A section whose content
+ * is as `before` had it keeps its time there; any other is stamped `at`.
+ */
+const sectionsOf = (
+  board: Board | undefined,
+  worktrees: readonly Worktree[],
+  at: string,
+  before: readonly Section[] = [],
+): Section[] => {
+  const units = (board?.units ?? []).map(
+    ({ sym, ref, url, name, state }): SectionRow => ({
+      sym,
+      name,
+      fact: ref === undefined || ref === '' ? state : `${state} · ${ref}`,
+      ...(url === undefined ? {} : { url }),
+    }),
+  )
+  const steps = (board?.steps ?? []).map(({ sym, name, fact }): SectionRow => ({ sym, name, fact }))
+  const trees = worktrees.map(
+    ({ top, branch, dirty, ahead }): SectionRow => ({
+      sym: '·',
+      name: basename(top),
+      fact: [
+        branch ?? '(detached)',
+        dirty > 0 ? `${dirty} changed` : 'clean',
+        ...(ahead !== undefined && ahead > 0 ? [`${ahead} ahead`] : []),
+      ].join(' · '),
+    }),
+  )
+  const fresh: Fresh[] = [
+    ...(board?.summary === undefined ? [] : [{ id: 'summary', title: 'Summary', text: board.summary }]),
+    ...(board === undefined ? [] : [{ id: 'board', title: 'Board', text: board.title, rows: [...units, ...steps] }]),
+    ...(trees.length === 0 ? [] : [{ id: 'trees', title: 'Worktrees', rows: trees }]),
+  ]
+
+  return fresh.map(one => {
+    const was = before.find(kept => kept.id === one.id)
+
+    return { ...one, at: was !== undefined && contentOf([was]) === contentOf([one]) ? was.at : at }
+  })
+}
+
+/** An event as it is told, before its `v` and time are put on it. */
+type Told = PulseEvent extends infer E ? (E extends unknown ? Omit<E, 'v' | 'at'> : never) : never
+
+// Events told, each in its place from the moment it is told, until written:
+// one whose body is still being read holds back those told after it, so the
+// file keeps the order things happened in. One write at a time takes every
+// ready one there is, so a burst (a workflow's agents) is one write.
+type Slot = { isReady: boolean; sessionId?: string; line?: string }
+const told: Slot[] = []
+let isTelling = false
+
+/**
+ * Appends an event to its chat's events file, stamped now, behind whatever is
+ * being written: never waited for, so no turn is held by it. `body` is read
+ * once the time is taken; an event it answers none for is not told.
+ */
+const tell = ($: EngineInterface, body: () => Promise<Told | undefined> | Told | undefined) => {
+  const slot: Slot = { isReady: false }
+  told.push(slot)
+  void (async () => {
+    try {
+      const [sessionId, at] = await Promise.all([$.session.id(), $.clock.now()])
+      const event = await body()
+      if (event !== undefined) {
+        slot.sessionId = sessionId
+        slot.line = JSON.stringify({ v: 1, at: new Date(at).toISOString(), ...event })
+      }
+    } finally {
+      slot.isReady = true
+      await flush($)
+    }
+  })().catch(() => undefined)
+}
+
+/** Writes every event that is ready, in the order told, up to the first still being read. */
+const flush = async ($: EngineInterface) => {
+  if (isTelling) return
+  isTelling = true
+  try {
+    while (told[0]?.isReady === true) {
+      const waiting = told.findIndex(slot => !slot.isReady)
+      const batch = told.splice(0, waiting === -1 ? told.length : waiting)
+      for (const of of new Set(batch.flatMap(slot => (slot.sessionId === undefined ? [] : [slot.sessionId])))) {
+        const lines = batch.flatMap(slot => (slot.sessionId === of && slot.line !== undefined ? [slot.line] : []))
+        await append($, of, lines).catch(() => undefined)
+      }
+    }
+  } finally {
+    isTelling = false
+  }
+}
+
+/** A text's length in UTF-8 bytes. */
+const bytesOf = (text: string) => {
+  let bytes = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    const isPair = code >= 0xd800 && code < 0xdc00
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : isPair ? 4 : 3
+    if (isPair) i += 1
+  }
+
+  return bytes
+}
+
+/** The newest whole lines of `text` that come to at most `most` bytes. */
+const newestOf = (text: string, most: number) => {
+  let bytes = 0
+  let from = text.length
+  while (from > 0) {
+    const code = text.charCodeAt(from - 1)
+    const isPair = code >= 0xdc00 && code < 0xe000
+    const size = code < 0x80 ? 1 : code < 0x800 ? 2 : isPair ? 4 : 3
+    if (bytes + size > most) break
+    bytes += size
+    from -= isPair ? 2 : 1
+  }
+  if (from === 0 || text[from - 1] === '\n') return text.slice(from)
+  const line = text.indexOf('\n', from)
+
+  return line === -1 ? '' : text.slice(line + 1)
+}
+
+/**
+ * Adds lines to a chat's events file, beside its record and under the same
+ * rules: never in a hosted session, nowhere with no home. Past `EVENTS_BYTES`
+ * the file keeps its newest half, cut at a line. This API has no append, so
+ * the file is read and written whole, at most about a megabyte: written
+ * beside it and moved over it in one step, so a write cut off partway (a
+ * full disk) loses the lines it was adding and never the history before
+ * them. An engine with no `$.fs.rename` gets the one plain write.
+ */
+const append = async ($: EngineInterface, sessionId: string, lines: readonly string[]) => {
+  const [home, info] = await Promise.all([$.env.get('HOME'), $.session.info()])
+  if (home === undefined || home === '' || info.isHosted === true || !SAFE_ID.test(sessionId)) return
+  const file = eventsOf(home, sessionId)
+  const before = await $.fs.read(file).catch(async (error: unknown) => {
+    if (/ENOENT/.test(String((error as { message?: unknown } | undefined)?.message ?? error))) return ''
+    // Too big to read whole (not of this mod's making): its newest part. Any
+    // other failure writes nothing, so no history is lost to it.
+    const { size } = await $.fs.stat(file)
+    if (size <= READ_MOST) throw error
+    const tail = await $.fs.read(file, { offset: Math.max(0, size - EVENTS_BYTES / 2) })
+
+    return tail.slice(tail.indexOf('\n') + 1)
+  })
+  // A line a write was cut off in is left as it is, and the next starts afresh.
+  const text = `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`
+  const isOver = text.length * 3 > EVENTS_BYTES && bytesOf(text) > EVENTS_BYTES
+  const whole = isOver ? newestOf(text, EVENTS_BYTES / 2) : text
+  const beside = `${file}.tmp`
+  await $.fs.write(beside, whole)
+  // A write that rejects above has left the file as it was. A rename the
+  // engine does not have (or refuses) falls back to writing the file in place.
+  await Promise.resolve()
+    .then(() => $.fs.rename(beside, file))
+    .catch(async () => {
+      await $.fs.write(file, whole)
+      await $.fs.remove(beside).catch(() => undefined)
+    })
+}
+
+/** The usage as an event carries it: the figures and what they count from, the event's own time standing for when. */
+const snapshotOf = (usage: Usage | undefined) => {
+  if (usage === undefined) return {}
+  const { at: _, ...rest } = usage
+
+  return { usage: rest }
+}
+
+/** How an agent's run ended: its report's last `STUCK:` or `NEEDS-USER:` line, else done. */
+const outcomeOf = (reason: string, answer: string) => {
+  if (reason === 'aborted') return 'aborted' as const
+  if (reason !== 'answer') return 'failed' as const
+  const said = [...answer.matchAll(OUTCOME)].at(-1)?.[1]
+
+  return said === 'STUCK' || said === 'NEEDS-USER' ? said : ('done' as const)
+}
+
+// The agents seen to start in this process, by id, until their end is told.
+const started = new Map<string, { agentType: string; model?: string; runId?: string; index?: number }>()
 
 /** The board less its question. */
 const unasked = ({ needsYou: _, ...rest }: Board): Board => rest
@@ -627,10 +850,34 @@ const shownOf = async ($: EngineInterface): Promise<PulseRecord | null> => {
   return isStale && held.board?.needsYou !== undefined ? { ...held, board: unasked(held.board) } : held
 }
 
+/**
+ * The question a kept record holds open for this chat: none when the record
+ * was written before the person's last prompt (`asked`), which closed it,
+ * though a write already under way put it back.
+ */
+const openOf = (
+  held: PulseRecord | null | undefined,
+  asked: { sessionId: string; at: number } | null,
+  sessionId: string,
+) => {
+  if (held?.sessionId !== sessionId) return undefined
+  const isStale = asked?.sessionId === sessionId && asked.at >= Date.parse(held.updatedAt)
+
+  return isStale ? undefined : held.board?.needsYou?.question
+}
+
 /** Notes the person's prompt: every question asked before it is closed. */
 const prompt = async ($: EngineInterface) => {
-  const [sessionId, at] = await Promise.all([$.session.id(), $.clock.now()])
+  const [sessionId, at, held, was] = await Promise.all([
+    $.session.id(),
+    $.clock.now(),
+    read($, kept),
+    read($, prompted),
+  ])
   await update($, prompted, () => ({ sessionId, at }))
+  // A question the record still holds open was open until now: this answers it.
+  const question = openOf(held, was, sessionId)
+  if (question !== undefined) tell($, () => ({ type: 'question.answered', question }))
   await update($, kept, held =>
     held?.sessionId === sessionId && held.board?.needsYou !== undefined ? { ...held, board: unasked(held.board) } : held,
   )
@@ -824,6 +1071,29 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
     runsOf(await read($, runs).catch(() => null), sessionId),
     at,
   )
+  // The sections, each keeping its time while its content is as last written.
+  const [worktrees, before, wasAsked] = await Promise.all([
+    read($, trees).catch(() => null),
+    read($, kept).catch(() => null),
+    read($, prompted).catch(() => null),
+  ])
+  const held = before?.sessionId === sessionId ? before : undefined
+  // A new process (a resume, a restart) has none kept: the record on disk
+  // knows when each section last changed.
+  const earlier =
+    held !== undefined
+      ? held.sections
+      : await $.fs
+          .read(file)
+          .then(text => {
+            const { sessionId: of, sections: was } = JSON.parse(text) as Partial<PulseRecord>
+
+            return of === sessionId && Array.isArray(was)
+              ? was.filter((one): one is Section => isText((one as Partial<Section> | null)?.id) && isText(one.at))
+              : undefined
+          })
+          .catch(() => undefined)
+  const sections = sectionsOf(board, worktrees?.sessionId === sessionId ? worktrees.rows : [], now, earlier)
 
   const pulse: PulseRecord = {
     v: 1,
@@ -855,6 +1125,7 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
     ...(printed === undefined ? {} : { boardPath: printed }),
     ...(usage === undefined ? {} : { usage }),
     ...(swarm === undefined ? {} : { agents: swarm }),
+    ...(sections.length === 0 ? {} : { sections }),
   }
 
   // The chat may have ended while git was read: its record is then no longer
@@ -863,6 +1134,14 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
   // Kept for the row and the pane first, which draw it whether or not the
   // disk takes the file.
   await update($, kept, () => pulse).catch(() => undefined)
+  // A question the record did not hold open before is asked now.
+  // Not one a prompt of the person's has closed since this write began: that
+  // prompt answered it, though the board was read before it came.
+  const question = board?.needsYou?.question
+  const isAnswered = wasAsked?.sessionId === sessionId && wasAsked.at >= at
+  if (question !== undefined && !isAnswered && question !== openOf(held, wasAsked, sessionId)) {
+    tell($, () => ({ type: 'question.asked', question }))
+  }
   // A board has come: there is nothing left to say about asking for one.
   if (board !== undefined) await update($, asking, () => null).catch(() => undefined)
   // One plain write: this API has no rename to make it one step, so a reader
@@ -921,6 +1200,9 @@ const end = ($: EngineInterface, sessionId: string, isEnd = true) => {
  */
 const record = async ($: EngineInterface, turn?: Auto['turn']) => {
   const on = await queued($, turn)
+  // A turn's end may have moved any worktree: the next look reads them all.
+  if (isEnded(turn)) treesFor = undefined
+  beat($)
   // A pane still up for a chat that a /clear or a resume put in its place
   // looks for that chat's board from its first turn. Its worktrees are read
   // again as a turn ends.
@@ -1086,9 +1368,9 @@ const readTrees = async ($: EngineInterface, sessionId: string, rows: readonly A
         timeoutMs: GIT_MS,
       })
       if (status === undefined) return []
-      const { branch, dirty } = gitOf(status)
+      const { branch, dirty, ahead } = gitOf(status)
 
-      return [{ top, ...(branch === undefined ? {} : { branch }), dirty }]
+      return [{ top, ...(branch === undefined ? {} : { branch }), dirty, ...(ahead === undefined ? {} : { ahead }) }]
     }),
   )
   await update($, trees, () => ({ sessionId, rows: statuses.flat() }))
@@ -1228,14 +1510,60 @@ const look = async ($: EngineInterface, isFresh: boolean) => {
   await tickRuns($, sessionId).catch(() => undefined)
   const [shown, which] = await Promise.all([read($, view), read($, panel)])
   if (shown !== 'full') return
-  // Only the agents out work in a worktree worth listing.
+  await treesNow($, sessionId, listed, isFresh)
+  if (which === 'all') await readChats($).catch(() => undefined)
+}
+
+/**
+ * Reads the worktrees again when the agents out (or their folders) are not
+ * the ones they were last read for, or `isFresh` asks. Only the agents out
+ * work in a worktree worth listing.
+ */
+const treesNow = async ($: EngineInterface, sessionId: string, listed: readonly Agent[], isFresh = false) => {
   const rows = listed.filter(row => OUT.has(row.status))
   const key = [sessionId, ...rows.map(row => `${row.id}\n${row.cwd ?? ''}`).sort()].join('\n')
-  if (isFresh || key !== treesFor) {
-    treesFor = key
-    await readTrees($, sessionId, rows).catch(() => undefined)
+  if (!isFresh && key === treesFor) return
+  treesFor = key
+  await readTrees($, sessionId, rows).catch(() => undefined)
+}
+
+/**
+ * Pulse's own look, about every `SECTIONS_MS`, pane up or not: the worktrees
+ * when they are due (`treesNow`), and the record written again only when its
+ * sections would say something new. Nothing before this chat has a record.
+ */
+const collect = async ($: EngineInterface) => {
+  const [sessionId, held, listed] = await Promise.all([
+    $.session.id(),
+    read($, kept),
+    $.agent.list().catch(() => [] as AgentInfo[]),
+  ])
+  if (sessionId === ended || held?.sessionId !== sessionId) return
+  // In turn with the pane's own looks, so an older, slower read never lands over a newer one.
+  const read_ = surveying.then(() => treesNow($, sessionId, agentsOf(listed, [])))
+  surveying = read_.catch(() => undefined)
+  await read_
+  const worktrees = await read($, trees)
+  const sections = held.sections ?? []
+  const next = sectionsOf(held.board, worktrees?.sessionId === sessionId ? worktrees.rows : [], held.updatedAt, sections)
+  if (contentOf(next) !== contentOf(sections)) await queued($, undefined, sessionId)
+}
+
+// True while pulse's own look comes round on the clock.
+let isBeating = false
+
+/** Starts pulse's own look on the clock, once per load; it runs as long as the module does. */
+const beat = ($: EngineInterface) => {
+  if (isBeating) return
+  isBeating = true
+  const stop = () => {
+    isBeating = false
   }
-  if (which === 'all') await readChats($).catch(() => undefined)
+  const tick = async () => {
+    await collect($).catch(() => undefined)
+    $.clock.after(SECTIONS_MS, () => void tick().catch(stop))
+  }
+  $.clock.after(SECTIONS_MS, () => void tick().catch(stop))
 }
 
 /**
@@ -1823,7 +2151,15 @@ export const register: Register = (on, options) => {
     const isBash = e.tool === 'Bash' && typeof command === 'string' && PULSE_CALL.test(command)
     const isPulse = isMain && isBash
     const isSub = !isMain
-    if (!isPulse && !isSub) return next(e)
+    // `gh pr create`, by the chat or any of its agents: the PR it prints is opened.
+    const isPr = e.tool === 'Bash' && typeof command === 'string' && PR_CREATE.test(command)
+    if (!isPulse && !isSub) {
+      if (!isPr) return next(e)
+      const done = await next(e)
+      opened($, done)
+
+      return done
+    }
     const [sessionId, since] = await Promise.all([
       $.session.id().catch(() => undefined),
       $.clock.now().catch(() => undefined),
@@ -1857,6 +2193,7 @@ export const register: Register = (on, options) => {
           texts: [...(was?.texts ?? []), after].slice(-FOREIGN),
         })).catch(() => undefined)
       }
+      if (isPr) opened($, done)
 
       return done
     }
@@ -1933,11 +2270,35 @@ export const register: Register = (on, options) => {
     // The engine lists no workflow agent, so this is the only count of them.
     on('agent.spawn', async ($, e, next) => {
       const { workflow } = e
-      if (workflow === undefined || (await isOffNow($))) return next(e)
+      if (await isOffNow($)) return next(e)
       const done = await next(e)
       try {
-        const { deny, agentId } = (done ?? {}) as { deny?: unknown; agentId?: unknown }
-        if (deny === undefined) {
+        const { deny, agentId, model } = (done ?? {}) as { deny?: unknown; agentId?: unknown; model?: unknown }
+        // Any agent's start, held for its end. A resumed run (an agent woken
+        // again, a teammate back from disk) is not a new start: it runs on untold.
+        if (deny === undefined && e.resume === undefined && isText(agentId) && agentId !== '') {
+          const one = {
+            agentType: e.subagentType,
+            ...(isText(model) && model !== '' ? { model } : {}),
+            ...(workflow === undefined ? {} : { runId: workflow.runId, index: workflow.agentIndex }),
+          }
+          started.set(agentId, one)
+          // The oldest give way: an agent whose end never came is not held for ever.
+          for (const id of started.keys()) {
+            if (started.size <= STARTED) break
+            started.delete(id)
+          }
+          const { description } = e
+          const parentId = e.parentAgentId
+          tell($, () => ({
+            type: 'agent.start',
+            id: agentId,
+            ...one,
+            ...(isText(description) && description !== '' ? { description } : {}),
+            ...(isText(parentId) ? { parentId } : {}),
+          }))
+        }
+        if (deny === undefined && workflow !== undefined) {
           await changeRuns($, (was, at) =>
             spawned(was, at, {
               runId: workflow.runId,
@@ -2011,12 +2372,40 @@ export const register: Register = (on, options) => {
     // No such event here.
   }
 
+  // The main conversation compacting: how full its context was before. Not a
+  // subagent's own, nor one computed ahead of time (`precompute`), which
+  // changes nothing yet. An engine from before this event refuses the hook,
+  // and its compactions go untold.
+  try {
+    on('session.compact', async ($, e, next) => {
+      if (e.agentId !== undefined || e.trigger === 'precompute' || (await isOffNow($))) return next(e)
+      const before = await usageNow($).catch(() => undefined)
+      const done = await next(e)
+      if (done.skip === undefined) {
+        const { tokensBefore, tokensAfter } = done
+        const trigger = e.trigger
+        tell($, () => ({
+          type: 'compact',
+          trigger,
+          ...(before?.contextPercent === undefined ? {} : { contextPercent: before.contextPercent }),
+          ...(typeof tokensBefore === 'number' ? { tokensBefore } : {}),
+          ...(typeof tokensAfter === 'number' ? { tokensAfter } : {}),
+        }))
+      }
+
+      return done
+    }).catch(($, e, next) => next(e))
+  } catch {
+    // No such event here.
+  }
+
   // A turn of the main conversation begins: no answer is sent until it ends.
   // The record says so too, so a reader tells a running turn from an idle one.
   on('turn.start', async ($, e, next) => {
     // Below the floor the cockpit is off: the event goes on untouched.
     if (await isOffNow($)) return next(e)
     if (e.agentId === undefined) {
+      tell($, async () => ({ type: 'turn.start', ...snapshotOf(await usageNow($)) }))
       await update($, isWorking, () => true)
       await record($, 'working')
       // A pane that no surface drew at the start is shown once one does.
@@ -2032,12 +2421,42 @@ export const register: Register = (on, options) => {
     if (await isOffNow($)) return next(e)
     const done = await next(e)
     if (e.agentId !== undefined) {
-      const { agentId, reason } = e
+      const { agentId, reason, answer, durationMs } = e
       // One of a workflow run's agents: done, or failed.
       await changeRuns($, (was, at) => agentEnded(was, at, agentId, reason)).catch(() => undefined)
+      // An agent this process saw start has ended its run; any other loop
+      // (the engine's own forks, say) is no agent of the chat's.
+      const one = started.get(agentId)
+      if (one !== undefined) {
+        started.delete(agentId)
+        tell($, async () => {
+          const listed = (await $.agent.list().catch(() => [] as AgentInfo[])).find(agent => agent.id === agentId)
+          const model = listed?.model ?? one.model
+          const usd = listed?.cost?.usd
+
+          return {
+            type: 'agent.end',
+            id: agentId,
+            agentType: one.agentType,
+            ...(model === undefined ? {} : { model }),
+            outcome: outcomeOf(reason, isText(answer) ? answer : ''),
+            ...(typeof usd === 'number' && Number.isFinite(usd) ? { costUsd: usd } : {}),
+            ...(typeof durationMs === 'number' && Number.isFinite(durationMs) ? { durationMs } : {}),
+            ...(one.runId === undefined ? {} : { runId: one.runId }),
+            ...(one.index === undefined ? {} : { index: one.index }),
+          }
+        })
+      }
 
       return done
     }
+    const { reason, durationMs } = e
+    tell($, async () => ({
+      type: 'turn.end',
+      reason,
+      ...(typeof durationMs === 'number' && Number.isFinite(durationMs) ? { durationMs } : {}),
+      ...snapshotOf(await usageNow($)),
+    }))
     await update($, isWorking, () => false)
     await update($, refreshing, () => null)
     // Why a press sent nothing was about the turn that just ended.

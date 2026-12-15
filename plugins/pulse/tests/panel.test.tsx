@@ -150,6 +150,8 @@ test('the worktrees are the chat’s own and its agents’, one each, read at tu
     'lumen-wt      feat/search   2 changed',
     'lumen-parser  agent/parser  1 changed',
   ])
+  // The record takes them on pulse's next look, which writes it (and so asks git) once.
+  await clock.advance(5_000)
   const opened = statuses(asked, before)
 
   // Not on every look.

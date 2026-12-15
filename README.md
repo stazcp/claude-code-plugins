@@ -19,7 +19,7 @@ except where the table says so.
 | [presentation](#presentation) | Turn a dense doc or issue into a short animated HTML explainer |
 | [standup](#standup) | A Yesterday / Today / Blockers report from your real GitHub activity |
 | [coach](#coach) | A career coach with memory, kept in your brain vault (needs brain) |
-| [pulse](#pulse) | A markdown status board for multi-step work, plus the cockpit: a row above the prompt and a pane, open by default, with the board, the agents and workflow runs out, the worktrees in use and every live chat, and one record per chat on disk (merges cockpit, was pulse-live) |
+| [pulse](#pulse) | A markdown status board for multi-step work, plus the cockpit: a row above the prompt and a pane, open by default, with the board, the agents and workflow runs out, the worktrees in use and every live chat, and one record per chat on disk with its events beside it (merges cockpit, was pulse-live) |
 | [bro](#bro) | Say the last reply again, plainly, when it ran long or got technical |
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
@@ -344,7 +344,9 @@ summary, the agents and workflow runs out (a swarm folds by type, capped so
 the board stays in view), the worktrees the chat and its agents work in, and
 on `a` a read-only row for every live chat of the last week; `r` asks the
 model for the board again, between turns only. The same record is kept per
-chat in `~/.claude/pulse/sessions/`, for a board app to read. It watches,
+chat in `~/.claude/pulse/sessions/`, for a board app to read, with what the
+pane shows as sections and, beside it, the chat's events with their times
+(turns, questions, agents, PRs, compactions; kept to about a megabyte). It watches,
 and acts only on your own press or command; with orc-ledger installed too,
 each keeps its own row. The `openPane` option in `/config` keeps the pane
 from opening on its own.

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BOARD, CLOSED, CWD, FILE, PR, REPO, SESSION, START, STATUS, TRANSCRIPT, TURN, host } from './host'
+import { BOARD, CLOSED, CWD, EVENTS, FILE, PR, REPO, SESSION, START, STATUS, TRANSCRIPT, TURN, host } from './host'
 
 test('a turn end writes the board and the free facts to one file per chat', CLOSED, async ($, on) => {
   const { clock, pulse, writes } = host($, on, {
@@ -36,8 +36,24 @@ test('a turn end writes the board and the free facts to one file per chat', CLOS
     // No pane is up, so pulse prints its board in the chat.
     pane: 'closed',
     board: BOARD,
+    // What the pane shows, as rows any reader draws; the worktrees join on
+    // pulse's next look (sections.test.tsx).
+    sections: [
+      {
+        id: 'board',
+        title: 'Board',
+        text: 'Search rework',
+        rows: [
+          { sym: '◆', name: 'Search', fact: 'needs you · #12', url: PR.url },
+          { sym: '·', name: 'Filters', fact: 'queued' },
+          { sym: '✔', name: 'tests', fact: '40 passing' },
+        ],
+        at: '2026-01-01T12:00:00.000Z',
+      },
+    ],
   })
-  expect([...writes.keys()]).toEqual([FILE])
+  // The record, and beside it the chat's events.
+  expect(new Set(writes.keys())).toEqual(new Set([FILE, EVENTS]))
   expect(writes.get(FILE)?.endsWith('}\n')).toBe(true)
 })
 
