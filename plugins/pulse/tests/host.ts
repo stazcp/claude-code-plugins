@@ -196,8 +196,6 @@ export type World = {
   isStubborn?: boolean
   /** Why the engine refuses the next `$.session.load`, where it does. */
   loadRefused?: string
-  /** Why the prompt box takes no fill, where it takes none: `dialog`, say. */
-  fillRefused?: 'no_composer' | 'dialog' | 'unanswered'
   /** What the cmux CLI says on refusing a new tab, where it refuses one. */
   tabRefused?: string
   /** What `cmux ping` says where cmux can't be reached. */
@@ -331,14 +329,6 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     loads.push({ ...e })
 
     return { skip: world.loadRefused ?? LOADED }
-  })
-  // Every text the mod put in the prompt box.
-  const filled: string[] = []
-  on('prompt.fill', (_, e) => {
-    if (world.fillRefused !== undefined) return { isFilled: false, refusal: world.fillRefused }
-    filled.push(e.text)
-
-    return { isFilled: true }
   })
   // Every toast the mod raised.
   const toasts: string[] = []
@@ -630,8 +620,6 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     looked: () => [...looked],
     /** Every `$.session.load` the mod made, as it asked. */
     loads,
-    /** Every text the mod put in the prompt box. */
-    filled,
     /** Every turn the mod stopped, and every text it copied. */
     aborted,
     copied,

@@ -145,19 +145,32 @@ test('/pulse --handoff goes once the command has answered, and a second one wait
   expect(loads).toEqual([{ messages: [] }])
 })
 
-test('the starter goes in the prompt box, else on the clipboard, else is shown', CLOSED, async ($, on) => {
-  const { world, filled } = seeded($, on)
+test('the starter goes in an empty prompt box, else on the clipboard, else is shown', async () => {
+  // The prompt box as a session has it: a draft, and whether a fill lands.
+  const box = { draft: '', isRefused: false, filled: [] as string[] }
+  const fake = {
+    prompt: {
+      read: async () => ({ text: box.draft, cursor: box.draft.length }),
+      fill: async ({ text }: { text: string }) => (box.isRefused ? { isFilled: false, text: box.draft } : (box.filled.push(text), { isFilled: true, text })),
+    },
+  }
   const copies: string[] = []
-  const copy = async (text: string) => (copies.push(text), world.isPbcopyMissing !== true)
+  let canCopy = true
+  const copy = async (text: string) => (copies.push(text), canCopy)
   const starter = starterOf('/go Continue from {note}', NOTE_PATH)
-  expect(await seed($ as never, starter, copy)).toBe('filled')
-  expect(filled).toEqual([`/go Continue from ${NOTE_PATH}`])
+  expect(await seed(fake as never, starter, copy)).toBe('filled')
+  expect(box.filled).toEqual([`/go Continue from ${NOTE_PATH}`])
   expect(copies).toEqual([])
-  world.fillRefused = 'no_composer'
-  expect(await seed($ as never, starter, copy)).toBe('copied')
-  expect(copies).toEqual([starter])
-  world.isPbcopyMissing = true
-  expect(await seed($ as never, starter, copy)).toBe('shown')
+  // A draft the person typed meanwhile is never written over: the starter is copied.
+  box.draft = 'half a thought'
+  expect(await seed(fake as never, starter, copy)).toBe('copied')
+  expect(box.filled).toHaveLength(1)
+  box.draft = ''
+  box.isRefused = true
+  expect(await seed(fake as never, starter, copy)).toBe('copied')
+  expect(copies).toEqual([starter, starter])
+  canCopy = false
+  expect(await seed(fake as never, starter, copy)).toBe('shown')
 })
 
 test('no note, an empty one or a turn cut short leaves this chat as it is', CLOSED, async ($, on) => {

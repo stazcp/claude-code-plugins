@@ -418,7 +418,8 @@ with a note and carries on in a new one here:
    a new chat here, as `+` does (`{ messages: [] }`, a clear).
 3. It puts the starter prompt in the new chat's prompt box, for you to
    send with Enter: `Continue from <note path>` by default. Where the box
-   takes nothing, pulse copies it instead (the same copy as `c`, `pbcopy`
+   takes nothing, or already holds something you typed while the note was
+   written (it is never written over), pulse copies it instead (the same copy as `c`, `pbcopy`
    behind it) and says `starter copied — paste to continue`; where neither
    takes it, a toast shows the starter to copy by hand. Pulse could
    send the starter itself, but your press went on the note's turn, so it
@@ -440,6 +441,8 @@ own in front, `/mycommand Continue from {note}`, runs as you send it.
   another background shell or workflow run), or a hook that vetoes the load; the
   note then stays where it was saved, for `/pulse --handoff` again.
 - One handoff at a time: `h` again while a note is written says so.
+- `/pulse --handoff-note` typed by hand prints a note and saves nothing:
+  only the pane's own run is saved.
 - The note is one file per chat, replaced by the chat's next handoff, and
   is never written in a hosted session.
 

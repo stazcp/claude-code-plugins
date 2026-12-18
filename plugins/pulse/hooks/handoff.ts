@@ -57,7 +57,8 @@ export const starterOf = (template: unknown, path: string) => {
 /**
  * Puts the starter where the person can send it (a declaration, so the
  * engine can follow `$` into it from the hooks module): in the new chat's prompt
- * box, else on the clipboard through `copy`. Says which: `filled`, `copied`,
+ * box while it is empty, else on the clipboard through `copy`, so nothing the
+ * person typed meanwhile is written over. Says which: `filled`, `copied`,
  * or `shown` where neither took it and it must be shown to copy by hand.
  * A mod can submit a prompt too, but the person's press went on the turn
  * that wrote the note, so a starter sent now would not be theirs: it is
@@ -68,7 +69,8 @@ export async function seed(
   starter: string,
   copy: (text: string) => Promise<boolean>,
 ): Promise<'filled' | 'copied' | 'shown'> {
-  const filled = await $.prompt.fill({ text: starter }).catch(() => undefined)
+  const box = await $.prompt.read().catch(() => ({ text: '' }))
+  const filled = box.text.trim() === '' ? await $.prompt.fill({ text: starter }).catch(() => undefined) : undefined
   if (filled?.isFilled === true) return 'filled'
 
   return (await copy(starter)) ? 'copied' : 'shown'

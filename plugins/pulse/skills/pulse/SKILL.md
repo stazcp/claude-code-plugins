@@ -238,7 +238,9 @@ Never try to open the pane another way.
 
 `/pulse --handoff-note` comes from the pane's handoff (`h`, or `/pulse
 --handoff`): write this chat's handoff note, for a new chat to start from.
-Pulse saves your reply as the note and starts that chat itself. So:
+When the pane asked for it, pulse saves your reply as the note and starts
+that chat itself; typed by hand, or where the pane is not running, the note
+is only printed, and saving it is the user's to ask for. Either way:
 
 - **Reply with the note and nothing else.** No line before it, none after
   it, no code fence, no board, no word that you are handing off. The reply

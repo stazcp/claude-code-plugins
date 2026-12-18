@@ -3416,13 +3416,6 @@ export const register: Register = (on, options) => {
     }
     const { reason, durationMs } = e
     turnNow = undefined
-    // The turn that wrote a handoff's note: once this end has passed, the note is saved and the new chat started.
-    const held = await read($, handoff)
-    if (held !== null && held.turnId === e.turnId) {
-      await update($, handoff, () => null)
-      const { answer } = e
-      $.clock.after(0, () => void handedOff($, held, reason, isText(answer) ? answer : '').catch(() => undefined))
-    }
     tell($, async () => ({
       type: 'turn.end',
       reason,
@@ -3431,6 +3424,13 @@ export const register: Register = (on, options) => {
     }))
     await update($, isWorking, () => false)
     await update($, refreshing, () => null)
+    // The turn that wrote a handoff's note: once this end has passed (and this chat reads as idle), the note is saved and the new chat started.
+    const held = await read($, handoff)
+    if (held !== null && held.turnId === e.turnId) {
+      await update($, handoff, () => null)
+      const { answer } = e
+      $.clock.after(0, () => void handedOff($, held, reason, isText(answer) ? answer : '').catch(() => undefined))
+    }
     // Why a press sent nothing was about the turn that just ended.
     await update($, answered, was => {
       if (was?.note === undefined) return was
