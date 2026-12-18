@@ -34,7 +34,7 @@ export type Line = {
 }
 
 /** One of the chat switcher's buttons, by the key its press is known by. */
-export type Action = { key: 'switch-yes' | 'switch-no' | 'switch-copy' | 'switch-new'; label: string; hotkey: string }
+export type Action = { key: 'switch-yes' | 'switch-no' | 'switch-copy' | 'switch-new' | 'switch-tab'; label: string; hotkey: string }
 
 /** What became of the board's question: the answer sent for it, or why none was. */
 export type Answered = { key: string; sent?: string; note?: string }
@@ -1357,6 +1357,7 @@ export const switchingOf = (switching: Switching): Line[] => {
     {
       spans: [],
       actions: [
+        ...(switching.canTab === true && switching.target !== undefined ? [{ key: 'switch-tab' as const, label: 'new tab', hotkey: 't' }] : []),
         ...(switching.command === undefined ? [] : [{ key: 'switch-copy' as const, label: 'copy', hotkey: 'c' }]),
         { key: 'switch-no', label: 'ok', hotkey: 'n' },
       ],

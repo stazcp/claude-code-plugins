@@ -47,7 +47,7 @@
     {
       "name": "pulse",
       "source": "./plugins/pulse",
-      "description": "A compact markdown status board for multi-step work (done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents and workflow runs out (a swarm folded by type, capped so the board stays in view), the worktrees in use and every chat, to switch this terminal to, and per chat a record and its events for a board app. /pulse --open, --min, --hide, --all, --answer, --switch and --new work the pane with no model turn. Merges the cockpit plugin (pulse-live before it) from 0.9.0. The pane needs Claude Code 2.1.332 or later; the board prints in the chat on any."
+      "description": "A compact markdown status board for multi-step work (done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents and workflow runs out (a swarm folded by type, capped so the board stays in view), the worktrees in use and every chat, to switch this terminal to, and per chat a record and its events for a board app. /pulse --open, --min, --hide, --all, --answer, --switch, --tab (another project's chat in a new cmux tab) and --new work the pane with no model turn. Merges the cockpit plugin (pulse-live before it) from 0.9.0. The pane needs Claude Code 2.1.332 or later; the board prints in the chat on any."
     },
     {
       "name": "verify",

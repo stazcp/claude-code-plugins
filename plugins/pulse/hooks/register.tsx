@@ -30,7 +30,7 @@ import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, r
 import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
-import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, unendableOf } from './switch'
+import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, tabOf, terminalOf, unendableOf } from './switch'
 import type { Pick } from './switch'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
@@ -74,9 +74,9 @@ const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
 // `/pulse --open`, `--min`, `--hide`, `--all`, `--answer <which>`: the pane's
 // controls. Only a line that is one of these whole is the pane's.
-const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--new)(?:\s+(.*?))?\s*$/i
+const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--tab|--new)(?:\s+(.*?))?\s*$/i
 const FLAG_USAGE =
-  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, or --new; /pulse alone prints the board.'
+  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, or --new; /pulse alone prints the board.'
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
 // The band the pane's head sits on: the theme's own fill for the person's
@@ -174,6 +174,8 @@ const AGENTS_MS = 5_000
 // How long a switch waits for another process to end, or this chat's turn
 // to stop, and how often it looks.
 const GONE_MS = 10_000
+// How long cmux may take to open a tab.
+const TAB_MS = 15_000
 const GONE_POLL_MS = 250
 // How long a question stands for `/pulse --switch` (or `--new`) again to be its yes.
 const ASKED_MS = 120_000
@@ -1532,8 +1534,15 @@ const until = async ($: EngineInterface, isDone: () => Promise<boolean>) => {
 
 /** What a switch would do, as it stands now: say why not, ask first, or go. */
 type Plan =
-  | { kind: 'note'; text: string; command?: string }
-  | { kind: 'ask' | 'go'; text: string; target?: Pick; pid?: number; isTurn: boolean; key: string }
+  | { kind: 'note'; text: string; command?: string; target?: string; canTab?: true }
+  | { kind: 'ask' | 'go'; text: string; target?: Pick; pid?: number; isTurn: boolean; key: string; isTab?: true }
+
+/** The terminal this chat runs in, where pulse can open a tab in it: cmux, by this process's own environment. */
+const terminalNow = async ($: EngineInterface) => {
+  const [workspace, cli] = await Promise.all([$.env.get('CMUX_WORKSPACE_ID'), $.env.get('CMUX_BUNDLED_CLI_PATH')])
+
+  return terminalOf({ workspace, cli })
+}
 
 /** What runs in this chat now: its turn, its agents out, its background shells and workflow runs. */
 const hereNow = async ($: EngineInterface, sessionId: string) => {
@@ -1549,12 +1558,93 @@ const hereNow = async ($: EngineInterface, sessionId: string) => {
 }
 
 /**
+ * What picking another project's chat would do: it is not this terminal's to
+ * load, so it gets its command to copy, and, where pulse can open a tab in
+ * this terminal, a new tab (`isTab`, or `t` on the note). A tab is opened
+ * only for a chat known to be open nowhere: one open in another process asks
+ * first and ends it there, as a switch does, and one that may be open
+ * somewhere gets its command alone.
+ */
+const awayOf = async (
+  $: EngineInterface,
+  pick: Pick,
+  { name, command, isTab }: { name: string; command: string | undefined; isTab: boolean },
+): Promise<Plan> => {
+  const target = pick.chat.sessionId
+  const terminal = await terminalNow($)
+  const tab = tabOf(terminal, pick.chat.cwd, target)
+  const offered = command === undefined ? {} : { command }
+  const run = command === undefined ? '' : ' To resume it, run this in a terminal of its own:'
+  const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await liveNow($)).rows ?? []) : undefined
+  if (!isTab) {
+    // Resumed elsewhere while it is still open, two processes would write one transcript.
+    const live_ =
+      pick.where === 'open'
+        ? tab !== undefined && why === undefined
+          ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}). Press t (or run /pulse --tab ${target}) to end it there and open it in a new tab, or close it there first.`
+          : ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
+        : pick.where === 'unknown'
+          ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
+          : tab !== undefined
+            ? ` Press t (or run /pulse --tab ${target}) to open it in a new tab.`
+            : ''
+    const canTab = tab !== undefined && pick.where !== 'unknown' && why === undefined
+
+    return command === undefined
+      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.${live_}` }
+      : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_}${run}`, command, target, ...(canTab ? { canTab: true as const } : {}) }
+  }
+  if (tab === undefined) {
+    const where_ =
+      terminal === undefined
+        ? 'pulse opens a tab only in cmux, and this terminal is not cmux'
+        : "its folder or id can't be passed to a new tab safely"
+
+    return { kind: 'note', text: `${name} is in another project, and ${where_}.${run}`, ...offered }
+  }
+  if (pick.where === 'unknown') {
+    const asked_ = await liveNow($)
+    const because =
+      asked_.rows === null
+        ? 'claude agents did not answer'
+        : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
+    const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
+
+    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${because}), so no tab is opened for it.${close}`, ...offered }
+  }
+  if (why !== undefined) {
+    const close = command === undefined ? '' : ' Close it there, then run this:'
+
+    return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it.${close}`, ...offered }
+  }
+  if (pick.where === 'open' && pick.live?.pid !== undefined) {
+    const { pid, status } = pick.live
+    const { agentsOut, shells, workflows } = pick.chat
+    const there = runningOf({ agents: agentsOut, shells: shells ?? 0, workflows: workflows ?? 0 })
+    const unknown = shells === undefined ? ' (its background shells, if any, are not known)' : ''
+    const ends = there === '' ? `` : `, and its ${there} with it`
+
+    return {
+      kind: 'ask',
+      text: `${name} is open in another terminal (process ${pid}, ${status}). Opening it in a new tab ends it there${ends}${unknown}. End it and open it in a new tab?`,
+      target: pick,
+      pid,
+      isTurn: false,
+      key: `tab\n${target}\n${pid}\n${there}`,
+      isTab: true,
+    }
+  }
+
+  return { kind: 'go', text: `Opening ${name} in a new tab…`, target: pick, isTurn: false, key: `tab\n${target}`, isTab: true }
+}
+
+/**
  * What switching to `target` (a new chat, for none) would do. A chat of
  * another project is not this terminal's to load: it gets its command. One
  * open in another process asks first, naming what would end with it. Leaving
  * this chat is free while nothing runs in it, and asks first otherwise.
  */
-const planOf = async ($: EngineInterface, target: string | undefined): Promise<Plan> => {
+const planOf = async ($: EngineInterface, target: string | undefined, { isTab = false } = {}): Promise<Plan> => {
   const sessionId = await $.session.id()
   const here = await hereNow($, sessionId)
   const leaving = runningOf(here)
@@ -1571,19 +1661,7 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
   const name = `"${chatName(pick.chat)}"`
   if (pick.where === 'here') return { kind: 'note', text: `Already here: ${name} is this chat.` }
   const command = resumeOf(pick.chat.cwd, pick.chat.sessionId)
-  if (!pick.isSameProject) {
-    // Resumed elsewhere while it is still open, two processes would write one transcript.
-    const live_ =
-      pick.where === 'open'
-        ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
-        : pick.where === 'unknown'
-          ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
-          : ''
-
-    return command === undefined
-      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.${live_}` }
-      : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_} To resume it, run this in a terminal of its own:`, command }
-  }
+  if (!pick.isSameProject) return awayOf($, pick, { name, command, isTab })
   if (pick.where === 'unknown') {
     const asked_ = await liveNow($)
     const why =
@@ -1623,8 +1701,9 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
 let askedKey: string | undefined
 
 /** Says what came of a switch in the pane, and answers with it. */
-const noteOf = async ($: EngineInterface, from: string, text: string, command?: string) => {
-  await update($, switching, () => ({ from, step: 'note' as const, text, ...(command === undefined ? {} : { command }) }))
+const noteOf = async ($: EngineInterface, from: string, text: string, command?: string, tab?: { target?: string; canTab?: true }) => {
+  const offered = tab?.canTab === true && tab.target !== undefined ? { target: tab.target, canTab: true as const } : {}
+  await update($, switching, () => ({ from, step: 'note' as const, text, ...(command === undefined ? {} : { command }), ...offered }))
 
   return command === undefined ? text : `${text} ${command}`
 }
@@ -1684,6 +1763,10 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
   const name = plan.target === undefined ? 'a new chat' : `"${chatName(plan.target.chat)}"`
   const command = plan.target === undefined ? undefined : resumeOf(plan.target.chat.cwd, plan.target.chat.sessionId)
   const say = (text: string, offered?: string) => noteOf($, from, text, offered)
+  // A tab leaves this chat as it is: nothing here is stopped or waited on, and nothing is loaded.
+  const isTab = plan.isTab === true
+  const nothing = isTab ? 'nothing opened' : 'nothing switched'
+  const unloaded = isTab ? 'nothing opened' : 'nothing loaded'
   // Once the other process is ended, a switch that stops short says how to finish it:
   // here once what stopped it has passed, or in a terminal of its own (a hook's veto may stand).
   let ended_ = false
@@ -1697,18 +1780,18 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
   await update($, switching, () => ({
     from,
     step: 'going' as const,
-    text: plan.pid === undefined ? `Switching to ${name}…` : `Ending process ${plan.pid}…`,
+    text: plan.pid !== undefined ? `Ending process ${plan.pid}…` : isTab ? `Opening ${name} in a new tab…` : `Switching to ${name}…`,
     ...(target === undefined ? {} : { target }),
   }))
   try {
-    if (await isWaiting($)) return await say('Something here waits on you (a prompt or a dialog): answer it, then switch.')
+    if (!isTab && (await isWaiting($))) return await say('Something here waits on you (a prompt or a dialog): answer it, then switch.')
     let row: Live | undefined
     if (target !== undefined) {
       const open = await liveNow($, 0)
-      if (open.rows === null) return await say(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): nothing switched.`)
+      if (open.rows === null) return await say(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): ${nothing}.`)
       row = open.rows.find(one => one.sessionId === target)
       const why = row === undefined ? undefined : unendableOf(row, open.rows)
-      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: nothing switched.`)
+      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: ${nothing}.`)
       if (row !== undefined && row.pid !== plan.pid) {
         const not = plan.pid === undefined ? '' : `, not ${plan.pid}`
 
@@ -1731,8 +1814,19 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
         }
       }
     }
-    if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: nothing switched.')
-    if (await read($, isWorking)) {
+    // cmux answers before anything is ended for a tab: one that can't be reached leaves the other terminal as it is.
+    if (isTab) {
+      const cli = (await terminalNow($))?.cli
+      const ping = cli === undefined ? undefined : await $.process.run([cli, 'ping'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
+      if (ping?.exitCode !== 0) {
+        const why = (ping?.stderr.trim() || ping?.stdout.trim() || 'no answer').split('\n')[0]
+        const close = command === undefined ? '' : row === undefined ? ' Run this in a terminal of its own:' : ` Close ${name} there, then run this:`
+
+        return await say(`Can't reach cmux (${why}): nothing ended, ${nothing}.${close}`, command)
+      }
+    }
+    if ((await $.session.id()) !== from) return await say(`This chat changed meanwhile: ${nothing}.`)
+    if (!isTab && (await read($, isWorking))) {
       // A turn nobody was asked about is not stopped.
       if (!plan.isTurn) return await say('A turn started here: nothing switched.')
       const turn = turnNow?.sessionId === from ? turnNow.turnId : undefined
@@ -1774,15 +1868,36 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
     if (target !== undefined) {
       // Never two processes on one transcript: open nowhere, as `claude agents` says now.
       const open = await liveNow($, 0)
-      if (open.rows === null) return await short(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): nothing loaded.`)
-      if (open.rows.some(one => one.sessionId === target)) return await short(`${name} is still open in another terminal: nothing loaded.`)
+      if (open.rows === null) return await short(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): ${unloaded}.`)
+      if (open.rows.some(one => one.sessionId === target)) return await short(`${name} is still open in another terminal: ${unloaded}.`)
     }
-    if ((await read($, isWorking)) || (await isWaiting($))) return await short('A turn or a prompt is up here: nothing loaded.')
-    if ((await $.session.id()) !== from) return await short('This chat changed meanwhile: nothing loaded.')
+    if (!isTab && ((await read($, isWorking)) || (await isWaiting($)))) return await short('A turn or a prompt is up here: nothing loaded.')
+    if ((await $.session.id()) !== from) return await short(`This chat changed meanwhile: ${unloaded}.`)
     // A chat planned as ended is still ended: a headless run (which `claude agents` does not list) may have taken it up since.
     if (target !== undefined && !ended_ && plan.target?.where === 'ended') {
       const fresh = (await picksNow($)).find(pick => pick.chat.sessionId === target)
-      if (fresh?.where !== 'ended') return await say(`${name} no longer reads as ended: nothing loaded.`)
+      if (fresh?.where !== 'ended') return await say(`${name} no longer reads as ended: ${unloaded}.`)
+    }
+    if (isTab && plan.target !== undefined) {
+      // The folder and the id are arguments of their own, checked as the plan's were.
+      const argv = tabOf(await terminalNow($), plan.target.chat.cwd, plan.target.chat.sessionId)
+      const ran =
+        argv === undefined
+          ? { exitCode: -1, stdout: '', stderr: "its folder or id can't be passed to a new tab safely" }
+          : await $.process.run(argv, { timeoutMs: TAB_MS }).catch(() => undefined)
+      // cmux that did not answer may have opened the tab all the same: no command, or two processes may write one transcript.
+      if (ran === undefined) {
+        return await say(`cmux did not say whether it opened a tab for ${name}. Look for one before you resume it anywhere else.`)
+      }
+      if (ran.exitCode !== 0) {
+        const why = (ran.stderr.trim() || ran.stdout.trim()).split('\n')[0] || 'refused'
+        const was = ended_ ? ' Its other terminal was already ended.' : ''
+        const run = command === undefined ? '' : ' Run this in a terminal of its own:'
+
+        return await say(`Could not open a tab for ${name} (${why}).${was}${run}`, command)
+      }
+
+      return await say(`Opened ${name} in a new tab.`)
     }
     const loaded = target === undefined ? await newChat($) : await $.session.load({ id: target })
     if (loaded.skip !== undefined) return await short(`Not switched: ${loaded.skip}.`)
@@ -1803,15 +1918,17 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
  * or says why not, and answers in one line. A second `/pulse --switch` for
  * the chat a question on screen is about is a yes to it (`isAgain`).
  */
-const choose = async ($: EngineInterface, target: string | undefined, { isAgain = false, isHeld = false } = {}) => {
+const choose = async ($: EngineInterface, target: string | undefined, { isAgain = false, isHeld = false, isTab = false } = {}) => {
   const sessionId = await $.session.id()
   const was = await read($, switching)
   if (isGoing) return 'A switch is under way.'
   // The command again is the yes only to a question put in the last two minutes: an older one is asked anew.
   const isFresh = was?.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
-  if (isAgain && isFresh && was?.from === sessionId && was.step === 'asked' && was.target === target) return confirm($, { isHeld })
-  const plan = await planOf($, target)
-  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command)
+  // `--tab` again is the yes to its own question, and to a switch's where the chat is this project's, which loads here.
+  const isSame = was?.target === target && (isTab || was?.isTab !== true)
+  if (isAgain && isFresh && was?.from === sessionId && was.step === 'asked' && isSame) return confirm($, { isHeld })
+  const plan = await planOf($, target, { isTab })
+  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command, plan)
   if (plan.kind === 'ask') {
     askedKey = plan.key
     const at = await $.clock.now()
@@ -1822,6 +1939,7 @@ const choose = async ($: EngineInterface, target: string | undefined, { isAgain 
       text: plan.text,
       ...(target === undefined ? {} : { target }),
       ...(plan.pid === undefined ? {} : { pid: plan.pid }),
+      ...(plan.isTab === true ? { isTab: true as const } : {}),
     }))
 
     return plan.text
@@ -1851,8 +1969,8 @@ const confirm = async ($: EngineInterface, { isHeld = false } = {}) => {
   const sessionId = await $.session.id()
   const was = await read($, switching)
   if (was?.from !== sessionId || was.step !== 'asked') return 'Nothing to say yes to.'
-  const plan = await planOf($, was.target)
-  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command)
+  const plan = await planOf($, was.target, { isTab: was.isTab === true })
+  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command, plan)
   if (plan.kind === 'ask' && (plan.key !== askedKey || plan.pid !== was.pid)) {
     askedKey = plan.key
     await update($, switching, () => ({ ...was, text: plan.text, ...(plan.pid === undefined ? {} : { pid: plan.pid }) }))
@@ -1873,6 +1991,7 @@ const act = async ($: EngineInterface, key: Action['key'], surface?: Parameters<
   // Only the question or note pressed on: another that has taken its place stays.
   const isSame = (held: Switching | null) => held?.from === was.from && held.step === was.step && held.text === was.text
   if (key === 'switch-no') return update($, switching, held => (isSame(held) ? null : held))
+  if (key === 'switch-tab' && was.step === 'note' && was.canTab === true && was.target !== undefined) return choose($, was.target, { isTab: true })
   if (key === 'switch-copy' && was.command !== undefined) {
     const copied = await $.ui.copy({ text: was.command, ...(surface === undefined ? {} : { surface }) }).catch(() => undefined)
     const text = copied?.isCopied === true ? 'Copied. Paste it in a terminal of its own.' : 'Could not copy it here: select it below.'
@@ -2354,9 +2473,10 @@ const hidePane = async ($: EngineInterface) => {
 /**
  * `/pulse --switch <number or id>`: the chat by its number in the all-chats
  * view or its id (or the start of it), as its button does. Run again while
- * the pane asks about that chat, it is the yes.
+ * the pane asks about that chat, it is the yes. `/pulse --tab` (`isTab`)
+ * opens another project's chat in a new tab of this terminal the same way.
  */
-const switchTo = async ($: EngineInterface, said: string) => {
+const switchTo = async ($: EngineInterface, said: string, { isTab = false } = {}) => {
   // A number is the one the person read: the list as last drawn, not one read afresh, where places may have moved.
   const sessionId = await $.session.id()
   const text = said.trim()
@@ -2383,12 +2503,12 @@ const switchTo = async ($: EngineInterface, said: string) => {
   const was = await read($, switching)
   const isUp = was?.from === sessionId && was.step === 'asked' && was.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
   if (isNumber && isUp && was?.target !== found.chat.sessionId) {
-    const answer = was?.target === undefined ? '/pulse --new' : `/pulse --switch ${was.target}`
+    const answer = was?.target === undefined ? '/pulse --new' : `/pulse ${was.isTab === true ? '--tab' : '--switch'} ${was.target}`
 
     return `The list has moved: row ${text} is now "${chatName(found.chat)}", not the chat the question on screen is about. To answer it, run ${answer} or press y in the pane; n leaves it.`
   }
 
-  return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true }), found.chat.sessionId)
+  return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true, isTab }), found.chat.sessionId)
 }
 
 /**
@@ -2408,7 +2528,7 @@ const asked = async ($: EngineInterface, text: string, target: string | undefine
       track($)
     }
   }
-  const again = was.target === undefined ? '/pulse --new' : `/pulse --switch ${was.target}`
+  const again = was.target === undefined ? '/pulse --new' : `/pulse ${was.isTab === true ? '--tab' : '--switch'} ${was.target}`
 
   return `${text} Press y in the pane, or run ${again} again, to go ahead; n to leave things as they are.`
 }
@@ -2616,10 +2736,10 @@ export const register: Register = (on, options) => {
 
       return { text: await send($, rest, { act, isHeld: true }) }
     }
-    if (name === '--switch') {
+    if (name === '--switch' || name === '--tab') {
       if (rest === undefined) return { text: FLAG_USAGE }
 
-      return { text: await switchTo($, rest) }
+      return { text: await switchTo($, rest, { isTab: name === '--tab' }) }
     }
     if (rest !== undefined) return { text: FLAG_USAGE }
     if (name === '--new') return { text: await asked($, await choose($, undefined, { isAgain: true, isHeld: true }), undefined) }

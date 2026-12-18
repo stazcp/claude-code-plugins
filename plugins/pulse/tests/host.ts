@@ -60,6 +60,11 @@ export const PR = {
 }
 /** What the test's `session.load` hook answers: the load taken, as a veto, the kit having no swap. */
 export const LOADED = 'taken by the test'
+/** cmux's CLI as its own environment names it, and the workspace this chat runs in. */
+export const CMUX_CLI = '/apps/cmux.app/bin/cmux'
+export const CMUX_WORKSPACE = '5e0b1a2c-0000-4000-8000-00000000c001'
+/** The environment of a chat that runs inside cmux. */
+export const IN_CMUX = { CMUX_WORKSPACE_ID: CMUX_WORKSPACE, CMUX_BUNDLED_CLI_PATH: CMUX_CLI }
 export const STATUS = '# branch.oid abc\n# branch.head feat/search\n# branch.ab +2 -0\n1 .M N... a.ts\n? b.ts\n'
 
 /** One path as `ls -ldn` shows it; a link shows its own line, ending where it leads. */
@@ -191,6 +196,12 @@ export type World = {
   isStubborn?: boolean
   /** Why the engine refuses the next `$.session.load`, where it does. */
   loadRefused?: string
+  /** What the cmux CLI says on refusing a new tab, where it refuses one. */
+  tabRefused?: string
+  /** What `cmux ping` says where cmux can't be reached. */
+  cmuxDown?: string
+  /** True for a cmux CLI that never answers: the engine's call rejects at its timeout. */
+  tabHangs?: boolean
 }
 
 /**
@@ -511,6 +522,15 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
 
       return said('')
     }
+    // cmux's CLI, by its bundled path or by name: a new tab, as cmux 0.65.2 answers one.
+    // `cmux ping`, as cmux 0.65.2 answers it, and as it fails where its socket is gone.
+    if ((program === CMUX_CLI || program === 'cmux') && args.join(' ') === 'ping') {
+      return world.cmuxDown === undefined ? said('PONG\n') : said(undefined, world.cmuxDown)
+    }
+    if ((program === CMUX_CLI || program === 'cmux') && args[0] === 'new-surface') {
+      if (world.tabHangs === true) throw new Error('timed out')
+      return world.tabRefused === undefined ? said('OK surface:9 pane:1 workspace:1\n') : said(undefined, world.tabRefused)
+    }
     if (program === 'ls' && args[0] === '-ldn' && args[1] === '--') {
       const lines = args.slice(2).map(lsOf)
       // Like ls: every path it could list, and a failure when one is missing.
@@ -589,6 +609,10 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     aborted,
     copied,
     toasts,
+    /** Every new tab the mod asked cmux for, as its arguments. */
+    tabs: () => asked.filter(argv => argv[1] === 'new-surface').map(argv => argv.slice(1)),
+    /** Every program the mod ran, in order, by its name: what came before what. */
+    ran: () => asked.map(argv => argv[0]),
     /** Every `kill` the mod ran, with its arguments. */
     kills: () => asked.filter(argv => argv[0] === 'kill').map(argv => argv.slice(1).join(' ')),
   }
