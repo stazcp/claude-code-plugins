@@ -26,7 +26,7 @@ older than 2.1.332, where it stays off, or managed settings that keep a user
 plugin's hooks from running), `/pulse` prints the board in the chat, as it
 always has. A pane flag then reaches the skill, which says in one line that
 the pane is not running: `--open` and `--all` print the board under that
-line, `--hide`, `--min`, `--switch` and `--new` print the line alone, and
+line, `--hide`, `--min`, `--switch`, `--tab` and `--new` print the line alone, and
 `--answer` is taken as your answer to the board's question.
 
 ## Commands
@@ -40,6 +40,7 @@ line, `--hide`, `--min`, `--switch` and `--new` print the line alone, and
 | `/pulse --hide` | Hide the pane; the row above the prompt comes back |
 | `/pulse --all` | Show every chat in the pane; again for this chat's board |
 | `/pulse --switch <n or id>` | Resume another chat of this project in this terminal, by its number in the all-chats view or its id; asks first where it would end something |
+| `/pulse --tab <n or id>` | Open another project's chat in a new tab of this terminal (cmux), resumed in its own folder; asks first where it would end something |
 | `/pulse --new` | Start a new chat in this terminal; asks first while this one has work running |
 | `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
 | `/cockpit`, `/pulse-live` | The pane's old names, kept for one release: show, then minimize, then hide; `/cockpit answer <n>` |
@@ -320,6 +321,21 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   `cd '<folder>' && claude --resume <id>` to copy (`c: copy`) and run in a
   terminal of its own, with a warning where it is still open somewhere. As recon does, the command is offered only for a
   UUID-shaped id and a folder with no backslash.
+- **Another project's chat in a new tab.** Inside cmux, that note also
+  offers `t: new tab`, and `/pulse --tab <n or id>` does the same with no
+  model turn: pulse opens a new tab in this chat's cmux workspace, in the
+  chat's own folder, running `claude --resume <id>`. The folder and the id
+  are passed to cmux's `new-surface` as arguments of their own, never in a
+  script's text; the id must be UUID-shaped and the folder may hold no
+  backslash, quote or control character. A chat open in another terminal
+  asks first and is ended there as below, with the same checks, before the
+  tab opens; one that may be open somewhere (not listed by `claude
+  agents`, and its record never said it ended), or one whose process pulse
+  does not end, gets no tab. Outside cmux, or where cmux refuses the tab,
+  you get the command to copy, as before. iTerm and Apple Terminal open a
+  tab only through AppleScript, which pulse can't be sure runs without a
+  permission prompt, so they get the command too. A chat of this project
+  still loads here, `--tab` or not.
 - **Leaving this chat** is free while nothing runs in it. With a turn,
   subagents, background shells or workflow runs going, it asks first and
   names them (`y: yes`, `n: no`); a yes stops the turn and waits for it to
@@ -346,7 +362,7 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
 - A number in `/pulse --switch <n>` is the chat the list last drew that row
   for, even where the list has moved since (not one under `+N more`, nor an
   ended chat above the prompt, where those are not drawn); before it has
-  drawn any, there is none to pick. `/pulse --switch` and `/pulse
+  drawn any, there is none to pick. `/pulse --switch`, `/pulse --tab` and `/pulse
   --new` ask in the pane (the command again is the yes for two minutes), which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.

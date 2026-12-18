@@ -310,6 +310,10 @@ export type Switching = {
   pid?: number
   /** A command to copy and run instead: another project's chat, or a process that would not end. */
   command?: string
+  /** True where the target opens in a new tab of this terminal, not here: another project's chat. */
+  isTab?: true
+  /** True where a note about another project's chat offers to open it in a new tab (`t`). */
+  canTab?: true
 }
 
 /**

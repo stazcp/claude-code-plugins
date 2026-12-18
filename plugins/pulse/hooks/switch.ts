@@ -172,3 +172,42 @@ export const pickBy = (picks: readonly Pick[], said: string): Pick | undefined =
 
   return starts.length === 1 ? starts[0] : undefined
 }
+
+/** The terminal that can open a tab for a chat: cmux, by its CLI and this chat's workspace. */
+export type Terminal = { kind: 'cmux'; cli: string; workspace: string }
+
+/**
+ * The terminal this chat runs in, where pulse can open a tab in it; none
+ * elsewhere. Only cmux, as measured on cmux 0.65.2: its `new-surface` takes
+ * the folder and the first command as arguments of their own. iTerm and
+ * Apple Terminal take a tab only through osascript, which a session cannot
+ * be measured to run unprompted, so they get the command to copy.
+ */
+export const terminalOf = ({ workspace, cli }: { workspace?: string | undefined; cli?: string | undefined }): Terminal | undefined => {
+  if (workspace === undefined || !UUID.test(workspace)) return undefined
+
+  return { kind: 'cmux', cli: cli !== undefined && cli.startsWith('/') && !UNQUOTABLE.test(cli) ? cli : 'cmux', workspace }
+}
+
+/**
+ * The command that opens a chat in a new tab of `terminal`, resumed in its
+ * own folder: the folder and the id each its own argument, never put in a
+ * script's text. None for an id that is not UUID-shaped, or a folder that is
+ * not absolute or holds a backslash, a quote or a control character.
+ */
+export const tabOf = (terminal: Terminal | undefined, cwd: string | undefined, sessionId: string) => {
+  if (terminal === undefined || resumeOf(cwd, sessionId) === undefined || /['"]/.test(cwd ?? '')) return undefined
+
+  return [
+    terminal.cli,
+    'new-surface',
+    '--workspace',
+    terminal.workspace,
+    '--working-directory',
+    cwd as string,
+    '--command',
+    `claude --resume ${sessionId}`,
+    '--focus',
+    'true',
+  ]
+}
