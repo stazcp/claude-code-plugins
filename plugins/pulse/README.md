@@ -332,7 +332,9 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   tab opens; one that may be open somewhere (not listed by `claude
   agents`, and its record never said it ended), or one whose process pulse
   does not end, gets no tab. Outside cmux, or where cmux refuses the tab,
-  you get the command to copy, as before. iTerm and Apple Terminal open a
+  you get the command to copy, as before; where cmux does not answer in
+  15 seconds, it may have opened the tab all the same, so pulse says to
+  look for it and offers no command. iTerm and Apple Terminal open a
   tab only through AppleScript, which pulse can't be sure runs without a
   permission prompt, so they get the command too. A chat of this project
   still loads here, `--tab` or not.

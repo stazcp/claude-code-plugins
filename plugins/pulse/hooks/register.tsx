@@ -174,6 +174,8 @@ const AGENTS_MS = 5_000
 // How long a switch waits for another process to end, or this chat's turn
 // to stop, and how often it looks.
 const GONE_MS = 10_000
+// How long cmux may take to open a tab.
+const TAB_MS = 15_000
 const GONE_POLL_MS = 250
 // How long a question stands for `/pulse --switch` (or `--new`) again to be its yes.
 const ASKED_MS = 120_000
@@ -1579,12 +1581,12 @@ const awayOf = async (
     const live_ =
       pick.where === 'open'
         ? tab !== undefined && why === undefined
-          ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}). Press t to end it there and open it in a new tab, or close it there first.`
+          ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}). Press t (or run /pulse --tab ${target}) to end it there and open it in a new tab, or close it there first.`
           : ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
         : pick.where === 'unknown'
           ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
           : tab !== undefined
-            ? ' Press t to open it in a new tab.'
+            ? ` Press t (or run /pulse --tab ${target}) to open it in a new tab.`
             : ''
     const canTab = tab !== undefined && pick.where !== 'unknown' && why === undefined
 
@@ -1871,9 +1873,11 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
       const ran =
         argv === undefined
           ? { exitCode: -1, stdout: '', stderr: "its folder or id can't be passed to a new tab safely" }
-          : await $.process
-              .run(argv, { timeoutMs: AGENTS_MS })
-              .catch((error: unknown) => ({ exitCode: -1, stdout: '', stderr: error instanceof Error ? error.message : String(error) }))
+          : await $.process.run(argv, { timeoutMs: TAB_MS }).catch(() => undefined)
+      // cmux that did not answer may have opened the tab all the same: no command, or two processes may write one transcript.
+      if (ran === undefined) {
+        return await say(`cmux did not say whether it opened a tab for ${name}. Look for one before you resume it anywhere else.`)
+      }
       if (ran.exitCode !== 0) {
         const why = (ran.stderr.trim() || ran.stdout.trim()).split('\n')[0] || 'refused'
         const was = ended_ ? ' Its other terminal was already ended.' : ''

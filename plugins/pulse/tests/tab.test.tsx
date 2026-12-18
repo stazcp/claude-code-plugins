@@ -112,7 +112,7 @@ test('in cmux, another project’s ended chat opens in a new tab at t, and nothi
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
   expect((await body($, ui)).slice(0, 3)).toEqual([
-    `"Billing" is in another project, which this terminal can't load. Press t to open it in a new tab. To resume it, run this in a terminal of its own:`,
+    `"Billing" is in another project, which this terminal can't load. Press t (or run /pulse --tab ${AWAY}) to open it in a new tab. To resume it, run this in a terminal of its own:`,
     AWAY_COMMAND,
     '[t: new tab]  [c: copy]  [n: ok]',
   ])
@@ -141,7 +141,7 @@ test('a chat open in another process is ended there after a yes, and only then o
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY_OPEN}` })
   expect((await body($, ui))[0]).toBe(
-    `"Invoices" is in another project, which this terminal can't load. It is open in another terminal (process 777). Press t to end it there and open it in a new tab, or close it there first. To resume it, run this in a terminal of its own:`,
+    `"Invoices" is in another project, which this terminal can't load. It is open in another terminal (process 777). Press t (or run /pulse --tab ${AWAY_OPEN}) to end it there and open it in a new tab, or close it there first. To resume it, run this in a terminal of its own:`,
   )
   await ui.press({ key: 'switch-tab' })
   expect((await body($, ui))[0]).toBe(
@@ -238,6 +238,15 @@ test('a tab cmux refuses falls back to the command to copy', CLOSED, async ($, o
   await clock.settle()
   expect(tabs()).toEqual([tabFor(AWAY)])
   expect(toasts).toEqual([`Could not open a tab for "Billing" (Error: socket not found). Run this in a terminal of its own: ${AWAY_COMMAND}`])
+})
+
+test('cmux that does not answer may have opened the tab: no command is offered, so two processes never share a transcript', CLOSED, async ($, on) => {
+  const { clock, tabs, toasts } = seeded($, on, { tabHangs: true })
+  await $.session.start(START)
+  await pulse($, `--tab ${AWAY}`)
+  await clock.settle()
+  expect(tabs()).toEqual([tabFor(AWAY)])
+  expect(toasts).toEqual(['cmux did not say whether it opened a tab for "Billing". Look for one before you resume it anywhere else.'])
 })
 
 test('a chat of this project still loads here with /pulse --tab', CLOSED, async ($, on) => {

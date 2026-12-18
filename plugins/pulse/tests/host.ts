@@ -198,6 +198,8 @@ export type World = {
   loadRefused?: string
   /** What the cmux CLI says on refusing a new tab, where it refuses one. */
   tabRefused?: string
+  /** True for a cmux CLI that never answers: the engine's call rejects at its timeout. */
+  tabHangs?: boolean
 }
 
 /**
@@ -520,6 +522,7 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     }
     // cmux's CLI, by its bundled path or by name: a new tab, as cmux 0.65.2 answers one.
     if ((program === CMUX_CLI || program === 'cmux') && args[0] === 'new-surface') {
+      if (world.tabHangs === true) throw new Error('timed out')
       return world.tabRefused === undefined ? said('OK surface:9 pane:1 workspace:1\n') : said(undefined, world.tabRefused)
     }
     if (program === 'ls' && args[0] === '-ldn' && args[1] === '--') {
