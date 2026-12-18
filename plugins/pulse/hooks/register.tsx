@@ -2094,16 +2094,26 @@ const handoffNow = async ($: EngineInterface) => {
   return now - held.at < ASKED_MS ? held : undefined
 }
 
-/** This chat's workflow runs running now, by id. */
+/**
+ * This chat's workflow runs running now, each by every id it is known by: a
+ * run may learn its run id after its task's, so one id alone would read as
+ * another run.
+ */
 const runsOutNow = async ($: EngineInterface, sessionId: string) => {
   const flows = await read($, runs)
 
   return flows?.sessionId === sessionId
-    ? flows.rows.filter(run => run.status === 'running').map(run => run.runId ?? run.taskId ?? run.toolUseId ?? '')
+    ? flows.rows
+        .filter(run => run.status === 'running')
+        .map(run => [run.runId, run.taskId, run.toolUseId].filter((id): id is string => typeof id === 'string' && id !== ''))
     : []
 }
 
-/** Whether `now` holds one that `was` did not: more of them, or one by an id `was` lacks (one ending as another starts). */
+/** Whether a run is out now that was not when the person said to leave: more of them, or one known by none of the ids they had. */
+const isNewRun = (now: readonly string[][], was: readonly string[]) =>
+  now.length > new Set(was).size || now.some(ids => ids.length > 0 && !ids.some(id => was.includes(id)))
+
+/** Whether `now` holds an agent `was` did not: more of them, or one by an id `was` lacks (one ending as another starts). */
 const isMoreOf = (now: readonly string[], was: readonly string[]) => now.length > was.length || now.some(id => !was.includes(id))
 
 /** The agents out in this chat now, by id. */
@@ -2152,7 +2162,7 @@ const handingOff = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' 
     // What runs here as the note is asked for: the new chat starts only while no more does.
     const [agentIds, runIds] = await Promise.all([agentsOutNow($), runsOutNow($, from)])
     const at = await $.clock.now()
-    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells: shellsOf(from), runIds }))
+    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells: shellsOf(from), runIds: runIds.flat() }))
     // Not waited for: it resolves as the skill's turn goes, which this switch does not hold.
     void $.command.run({ command: SKILL_COMMAND, args: HANDOFF_ARGS }).catch(async () => {
       await update($, handoff, was => (was?.sessionId === from && was.at === at ? null : was))
@@ -2182,16 +2192,17 @@ const saveNote = async ($: EngineInterface, path: string, note: string) => {
 /**
  * The end of the turn that wrote a handoff's note. Saves the note, and only
  * once it is on disk and not empty, and nothing more runs here than when the
- * person said to leave, starts a new chat here (`{ messages: [] }`, a clear),
+ * person said to leave, starts a new chat here (`newChat`: the engine's new
+ * chat, or where it refuses that, `{ messages: [] }`, a clear),
  * then puts the starter prompt in its prompt box, or, where the box does not
  * take it, on the clipboard. Anything short of that leaves this chat as it is
  * and says why, in the pane and a toast.
  */
 const handedOff = async ($: EngineInterface, was: Handoff, reason: string, answer: string) => {
   const tell = async (text: string) => {
-    // Never over a switch the person started since: the toast alone says it.
+    // Never over a switch's question, step or note the person started since: the toast alone says it.
     const now = await read($, switching)
-    if (now === null || now.isHandoff === true || now.step === 'note') await noteOf($, was.sessionId, text)
+    if (now === null || now.isHandoff === true) await noteOf($, was.sessionId, text)
     $.ui.toast(text.replaceAll('\n', ' '))
   }
   await handingOver($, was, reason, answer, tell).catch((error: unknown) =>
@@ -2223,7 +2234,7 @@ const handingOver = async (
   if (here.isTurn) return tell(`A turn started here: still here. ${kept}`)
   // Work out now that was not out when the person said to leave: agents and workflow runs by id
   // (one ending as another starts included), background shells by count, as the session names none.
-  if (isMoreOf(agentIds, was.agentIds) || isMoreOf(runIds, was.runIds) || here.shells > was.shells) {
+  if (isMoreOf(agentIds, was.agentIds) || isNewRun(runIds, was.runIds) || here.shells > was.shells) {
     return tell(`${runningOf({ ...here, isTurn: false })} running here now: still here. ${kept} /pulse --handoff asks again.`)
   }
   if ((await $.session.id()) !== from) return

@@ -267,6 +267,31 @@ test('an agent that starts as another ends while the note is written keeps this 
   expect(toasts.at(-1)).toBe(`1 subagent running here now: still here. The note is at ${NOTE_PATH}. /pulse --handoff asks again.`)
 })
 
+test('a workflow run out at the yes that learns its run id meanwhile is not new work', CLOSED, async ($, on) => {
+  const { clock, loads, world, toasts } = seeded($, on, { workflow: { status: 'async_launched', taskId: 'task-1', workflowName: 'review-changes' } })
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Workflow', name: 'review-changes', tool_use_id: 'tu-wf' } as never)
+  expect(await pulse($, '--handoff')).toMatch(/^Write a handoff note and start a new chat here\? This chat has 1 workflow run running/)
+  await pulse($, '--handoff')
+  await clock.settle()
+  // The run's first agent names its run id: the same run, now known by two ids.
+  await $.agent.spawn({
+    tool_use_id: 'tu-wf',
+    prompt: 'p',
+    description: 'd',
+    subagentType: 'general-purpose',
+    provider: { plugin: 'engine', tier: 'core' },
+    background: true,
+    fork: false,
+    workflow: { runId: 'wf_1', agentIndex: 1 },
+  } as never)
+  world.agents = []
+  await written($, NOTE)
+  await clock.settle()
+  expect(loads).toEqual([{ messages: [] }])
+  expect(toasts.at(-1)).toBe(`Not handed off: ${LOADED}. The note is at ${NOTE_PATH}.`)
+})
+
 test('the command again is the yes to a handoff’s question, and says what it does now', CLOSED, async ($, on) => {
   const { clock, skill } = seeded($, on, { agents: ['running'] })
   await $.session.start(START)

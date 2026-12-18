@@ -415,7 +415,8 @@ with a note and carries on in a new one here:
 2. When that turn ends with an answer, pulse saves the note to
    `~/.claude/pulse/handoff/<chat id>.md` (written beside it, then moved
    into place, as the events file is), reads it back, and only then starts
-   a new chat here, as `+` does (`{ messages: [] }`, a clear).
+   a new chat here, as `+` does (Claude Code's new chat, or where it refuses
+   that, `{ messages: [] }`, a clear, as Claude Code 2.1.353 does).
 3. It puts the starter prompt in the new chat's prompt box, for you to
    send with Enter: `Continue from <note path>` by default. Where the box
    takes nothing, or already holds something you typed while the note was
