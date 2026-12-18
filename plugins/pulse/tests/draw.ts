@@ -96,6 +96,10 @@ const linesOf = (root: unknown): Drawn[] =>
     return line.props?.borderStyle === undefined ? [line] : ((line.children ?? []) as Drawn[])
   })
 
+/** The lines of a pane still mounted, as a person reads them now. */
+export const linesIn = async (ui: { find: (match: { type: string }) => Promise<unknown> }) =>
+  linesOf(await ui.find({ type: 'Box' })).map(line => read(line).trimEnd())
+
 /** A section's rule as the pane draws it across `width` cells. */
 export const rule = (label: string, width = PANE.props.bodyColumns) =>
   `─ ${label} ${'─'.repeat(width - label.length - 3)}`

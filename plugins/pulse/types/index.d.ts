@@ -49,6 +49,16 @@ export type Auto = {
    * `CMUX_SOCKET_PATH`. Absent outside cmux.
    */
   terminal?: { workspace?: string; surface: string; socket?: string }
+  /**
+   * Background shells running, as the session last listed them (at a turn's
+   * end), from pulse 0.12.0; 0 before the first. Absent in an older record.
+   */
+  shells?: number
+  /**
+   * The process that holds the chat, as `claude agents --json` last said, from
+   * pulse 0.12.0; absent until pulse has asked. A reader checks it still is.
+   */
+  pid?: number
 }
 
 /**
@@ -266,6 +276,40 @@ export type Chat = {
   lastTurnAt: string
   /** Its last activity: the latest of `updatedAt`, `lastTurnAt` and `turnStartedAt`, in ms. */
   lastAt: number
+  /** The folder it runs in, and the folder its transcript is kept in: its project. */
+  cwd?: string
+  project?: string
+  /** True once its record says it ended. */
+  isEnded?: true
+  /** Its background shells, as its record last said; absent where the record does not say. */
+  shells?: number
+}
+
+/** One chat open in a process, as `claude agents --json` prints it. */
+/** `pid` absent where `claude agents` gave none usable: the chat is live all the same, with no process to end. */
+export type Live = { sessionId: string; pid?: number; status: string; kind?: string }
+
+/** Every chat open in a process, and when that was asked; `rows` null when `claude agents` could not say. */
+export type LiveChats = { at: number; rows: Live[] | null }
+
+/**
+ * The chat switcher's state: a question waiting on the person's yes or no,
+ * a switch under way, or what came of one. `from` is the chat it was asked
+ * in: a switch made any other way leaves it behind.
+ */
+export type Switching = {
+  from: string
+  step: 'asked' | 'going' | 'note'
+  /** When the question was put, in ms: a command's yes stands for two minutes of it. */
+  at?: number
+  /** The chat to switch to; absent for a new chat. */
+  target?: string
+  /** What the pane says: the question, what is under way, or what came of it. */
+  text: string
+  /** The process a yes ends, as it was asked. */
+  pid?: number
+  /** A command to copy and run instead: another project's chat, or a process that would not end. */
+  command?: string
 }
 
 /**
@@ -300,7 +344,7 @@ export type Run = {
 /** This chat's workflow runs, how many older ones were let go, and when they were last looked at. */
 export type Runs = { sessionId: string; at: number; rows: Run[]; earlier: number }
 
-/** Every live chat of the last week, sorted, and when they were read. */
+/** Every chat of the last week, live or ended, sorted, and when they were read. */
 export type Chats = { at: number; rows: Chat[] }
 
 /** What the pane's body shows: this chat's board, or every chat's row. */
@@ -349,6 +393,10 @@ declare module 'claude-code' {
       panel: Panel
       /** The refresh press whose prompt is on its way in, by its number; none between. */
       refreshing: number | null
+      /** The chats open in a process, as `claude agents --json` last said. */
+      live: Shaped<LiveChats | null>
+      /** The chat switcher's question, switch under way, or note. */
+      switching: Shaped<Switching | null>
     }
   }
 }

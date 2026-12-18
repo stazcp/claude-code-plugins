@@ -8,6 +8,8 @@ import type {
   Board,
   Chat,
   Chats,
+  Live,
+  LiveChats,
   Panel,
   Pr,
   PrCache,
@@ -17,16 +19,19 @@ import type {
   Section,
   SectionRow,
   Step,
+  Switching,
   Unit,
   Usage,
   View,
   Worktree,
   Worktrees,
 } from '../types'
-import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, sortChats, toolOf } from './lines'
-import type { Answered, Line, Span } from './lines'
+import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, rowOf, shownOf as rowsShown, sortChats, toolOf } from './lines'
+import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
+import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, unendableOf } from './switch'
+import type { Pick } from './switch'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
 const GH_TTL_MS = 60_000
@@ -69,8 +74,9 @@ const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
 // `/pulse --open`, `--min`, `--hide`, `--all`, `--answer <which>`: the pane's
 // controls. Only a line that is one of these whole is the pane's.
-const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer)(?:\s+(.*?))?\s*$/i
-const FLAG_USAGE = 'Usage: /pulse --open, --min, --hide, --all, or --answer <number or answer>; /pulse alone prints the board.'
+const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--new)(?:\s+(.*?))?\s*$/i
+const FLAG_USAGE =
+  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, or --new; /pulse alone prints the board.'
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
 // The band the pane's head sits on: the theme's own fill for the person's
@@ -162,6 +168,15 @@ const PR_CREATE = /\bgh\s+pr\s+create\b/
 const PR_URL = /https:\/\/[\x21-\x7e]{1,2000}?\/pull\/\d+/g
 // A report's last line of this kind says how its agent ended.
 const OUTCOME = /^\s*(STUCK|NEEDS-USER):/gm
+// How long what `claude agents --json` said stands, and how long it may take.
+const LIVE_MS = 3_000
+const AGENTS_MS = 5_000
+// How long a switch waits for another process to end, or this chat's turn
+// to stop, and how often it looks.
+const GONE_MS = 10_000
+const GONE_POLL_MS = 250
+// How long a question stands for `/pulse --switch` (or `--new`) again to be its yes.
+const ASKED_MS = 120_000
 
 const prCache = atom({ plugin: 'pulse', key: 'prCache' } as const, {} as PrCache, {
   shape: 'pr-cache-1',
@@ -229,6 +244,13 @@ const panel = atom({ plugin: 'pulse', key: 'panel' } as const, 'board' as Panel)
 // between. Taken before anything else, so of two presses one sends; given
 // up when the prompt is in or the turn ends, or the send failed.
 const refreshing = atom({ plugin: 'pulse', key: 'refreshing' } as const, null as number | null)
+// The chats open in a process, as `claude agents --json` last said: what
+// says where each chat runs, and that a chat is not live before it is loaded.
+const live = atom({ plugin: 'pulse', key: 'live' } as const, null as LiveChats | null, { shape: 'live-1' })
+// The chat switcher's question, a switch under way, or what came of one.
+const switching = atom({ plugin: 'pulse', key: 'switching' } as const, null as Switching | null, {
+  shape: 'switching-1',
+})
 // The number the next refresh press takes.
 let presses = 0
 // This mod's prompts on their way in now (`submitAs`).
@@ -974,6 +996,14 @@ const tops = new Map<string, string>()
 let treesFor: string | undefined
 // Each record file of the all-chats view as last read, by its size and time.
 const chatFiles = new Map<string, { stamp: string; chat: Chat | undefined }>()
+// The main conversation's running turn, by the id its start carried: what a
+// switch away from this chat stops.
+let turnNow: { sessionId: string; turnId: string } | undefined
+// This chat's background shells, as the session last listed them (each
+// Stop's `background_tasks`).
+let shellsHere: { sessionId: string; count: number } | undefined
+/** This chat's background shells as last listed; 0 before any list, or for another chat's. */
+const shellsOf = (sessionId: string) => (shellsHere?.sessionId === sessionId ? shellsHere.count : 0)
 
 /**
  * Writes this chat's record, and answers with the chat, folder and branch it
@@ -1058,12 +1088,15 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
   if (up === undefined) await closeView($).catch(() => undefined)
   const shown_ = await read($, view)
   const pane: View = up !== undefined && up.isShown && up.isPlaced ? shown_ : 'closed'
-  const [workspace, surface, socket, usage] = await Promise.all([
+  const [workspace, surface, socket, usage, open] = await Promise.all([
     $.env.get('CMUX_WORKSPACE_ID'),
     $.env.get('CMUX_SURFACE_ID'),
     $.env.get('CMUX_SOCKET_PATH'),
     usageNow($),
+    read($, live).catch(() => null),
   ])
+  // The process that holds this chat, as `claude agents` last said; never asked here.
+  const pid = open?.rows?.find(row => row.sessionId === sessionId)?.pid
   // A bare repository has no folder above its git directory: it is the name.
   const root = common === undefined ? cwd : common.replace(/\/\.git\/?$/, '')
   const swarm = swarmOf(
@@ -1108,6 +1141,8 @@ const write = async ($: EngineInterface, turn?: Auto['turn'], only?: string) => 
       turn: running === undefined ? last.turn : 'working',
       ...(running === undefined ? {} : { turnStartedAt: running.since }),
       agentsOut: agents.filter(one => OUT.has(one.status)).length,
+      shells: shellsOf(sessionId),
+      ...(pid === undefined ? {} : { pid }),
       lastTurnAt: last.lastTurnAt,
       ...(surface === undefined
         ? {}
@@ -1177,7 +1212,7 @@ const end = ($: EngineInterface, sessionId: string, isEnd = true) => {
 
       return
     }
-    const { terminal: _, turnStartedAt: __, ...auto } = pulse.auto
+    const { terminal: _, turnStartedAt: __, pid: ___, ...auto } = pulse.auto
     // A turn cut off by the end did not answer.
     const turn = auto.turn === 'working' ? 'aborted' : auto.turn
     const gone: PulseRecord = {
@@ -1378,7 +1413,8 @@ const readTrees = async ($: EngineInterface, sessionId: string, rows: readonly A
 
 /**
  * Reads every chat's record for the all-chats view: those active in the
- * last week that have not ended, sorted as recon sorts them. A file whose
+ * last week, ended or not (`picksOf` says where each runs), sorted as recon
+ * sorts them. A file whose
  * size and time have not moved is not read again, one that does not parse
  * (met part written) keeps what it last said, and one over `RECORD_BYTES`
  * is not read at all.
@@ -1422,6 +1458,429 @@ const readChats = async ($: EngineInterface) => {
   const listed = found.filter((chat): chat is Chat => chat !== undefined && chat.sessionId !== own?.sessionId)
   const rows = sortChats([...listed, ...(own === undefined ? [] : [own])].filter(chat => chat.lastAt >= since))
   await update($, chats, () => ({ at: now, rows }))
+}
+
+// Moved on each swap of this process's chat: an ask begun before one is not kept.
+let liveGen = 0
+// The ask of `claude agents --json` under way, which a look that can wait shares.
+let liveAsk: Promise<LiveChats> | undefined
+
+/** Asks `claude agents --json` which chats are open in a process; `rows` null when it could not say. */
+const askLive = async ($: EngineInterface): Promise<LiveChats> => {
+  // Stamped as asked, not as answered: a slow answer is no fresher than its question.
+  const at = await $.clock.now()
+  const asked_ = liveGen
+  const said = await $.process.run(['claude', 'agents', '--json'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
+  const rows = said?.exitCode === 0 ? (liveOf(said.stdout) ?? null) : null
+  const now = { at, rows }
+  // An ask begun later that has already answered stands, and one begun before
+  // this process swapped chats names the chat it left under it: dropped.
+  if (asked_ === liveGen) await update($, live, held => (held !== null && held.at > at ? held : now))
+
+  return now
+}
+
+/**
+ * The chats open in a process: what `claude agents` said less than `maxAgeMs`
+ * ago, else asked again. Asked on the clock and at the person's press, never
+ * in a turn's way. `maxAgeMs` 0 asks afresh, for a check that must not lag.
+ */
+const liveNow = async ($: EngineInterface, maxAgeMs = LIVE_MS): Promise<LiveChats> => {
+  if (maxAgeMs > 0) {
+    const [held, at] = await Promise.all([read($, live), $.clock.now()])
+    if (held !== null && at - held.at < maxAgeMs) return held
+    if (liveAsk !== undefined) return liveAsk
+  }
+  const ask = askLive($)
+  if (maxAgeMs > 0) {
+    liveAsk = ask
+    void ask
+      .finally(() => {
+        if (liveAsk === ask) liveAsk = undefined
+      })
+      .catch(() => undefined)
+  }
+
+  return ask
+}
+
+/** Every chat as the all-chats view numbers them, read afresh. */
+const picksNow = async ($: EngineInterface) => {
+  await readChats($).catch(() => undefined)
+  const [listed, open, held, sessionId] = await Promise.all([read($, chats), liveNow($), read($, kept), $.session.id()])
+  const own = held?.sessionId === sessionId ? held : undefined
+  const project = folderOf(own?.transcriptPath)
+
+  return picksOf(listed?.rows ?? [], {
+    self: sessionId,
+    now: listed?.at ?? 0,
+    ...(project === undefined ? {} : { project }),
+    ...(own === undefined ? {} : { cwd: own.cwd }),
+    live: open,
+  })
+}
+
+/** Waits, looking every `GONE_POLL_MS`, until `isDone` says so; false if `GONE_MS` passes first. */
+const until = async ($: EngineInterface, isDone: () => Promise<boolean>) => {
+  const start = await $.clock.now()
+  for (;;) {
+    if (await isDone()) return true
+    if ((await $.clock.now()) - start >= GONE_MS) return false
+    await new Promise<void>(done => $.clock.after(GONE_POLL_MS, () => done()))
+  }
+}
+
+/** What a switch would do, as it stands now: say why not, ask first, or go. */
+type Plan =
+  | { kind: 'note'; text: string; command?: string }
+  | { kind: 'ask' | 'go'; text: string; target?: Pick; pid?: number; isTurn: boolean; key: string }
+
+/** What runs in this chat now: its turn, its agents out, its background shells and workflow runs. */
+const hereNow = async ($: EngineInterface, sessionId: string) => {
+  const [isTurn, listed, flows] = await Promise.all([
+    read($, isWorking),
+    $.agent.list().catch(() => [] as AgentInfo[]),
+    read($, runs),
+  ])
+  const agents = listed.filter(one => OUT.has((one as { status?: string }).status ?? '')).length
+  const workflows = flows?.sessionId === sessionId ? flows.rows.filter(run => run.status === 'running').length : 0
+
+  return { isTurn, agents, shells: shellsOf(sessionId), workflows }
+}
+
+/**
+ * What switching to `target` (a new chat, for none) would do. A chat of
+ * another project is not this terminal's to load: it gets its command. One
+ * open in another process asks first, naming what would end with it. Leaving
+ * this chat is free while nothing runs in it, and asks first otherwise.
+ */
+const planOf = async ($: EngineInterface, target: string | undefined): Promise<Plan> => {
+  const sessionId = await $.session.id()
+  const here = await hereNow($, sessionId)
+  const leaving = runningOf(here)
+  // The turn a question names is that very turn: a yes never stops a later one.
+  const turnKey = here.isTurn && turnNow?.sessionId === sessionId ? turnNow.turnId : ''
+  const leaves = leaving === '' ? '' : ` This chat has ${leaving} running; leaving it may stop them.`
+  if (target === undefined) {
+    return leaving === ''
+      ? { kind: 'go', text: 'Starting a new chat…', isTurn: false, key: 'new' }
+      : { kind: 'ask', text: `Start a new chat here?${leaves}`, isTurn: here.isTurn, key: `new\n${leaving}\n${turnKey}` }
+  }
+  const pick = (await picksNow($)).find(one => one.chat.sessionId === target)
+  if (pick === undefined) return { kind: 'note', text: 'That chat is not in the list: /pulse --all shows them.' }
+  const name = `"${chatName(pick.chat)}"`
+  if (pick.where === 'here') return { kind: 'note', text: `Already here: ${name} is this chat.` }
+  const command = resumeOf(pick.chat.cwd, pick.chat.sessionId)
+  if (!pick.isSameProject) {
+    // Resumed elsewhere while it is still open, two processes would write one transcript.
+    const live_ =
+      pick.where === 'open'
+        ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
+        : pick.where === 'unknown'
+          ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
+          : ''
+
+    return command === undefined
+      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.${live_}` }
+      : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_} To resume it, run this in a terminal of its own:`, command }
+  }
+  if (pick.where === 'unknown') {
+    const asked_ = await liveNow($)
+    const why =
+      asked_.rows === null
+        ? 'claude agents did not answer'
+        : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
+    const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
+
+    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.${close}`, ...(command === undefined ? {} : { command }) }
+  }
+  const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await liveNow($)).rows ?? []) : undefined
+  if (why !== undefined) {
+    return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.` }
+  }
+  if (pick.where === 'open' && pick.live?.pid !== undefined) {
+    const { pid, status } = pick.live
+    const { agentsOut, shells, workflows } = pick.chat
+    const there = runningOf({ agents: agentsOut, shells: shells ?? 0, workflows: workflows ?? 0 })
+    const unknown = shells === undefined ? ' (its background shells, if any, are not known)' : ''
+    const ends = there === '' ? `` : `, and its ${there} with it`
+
+    return {
+      kind: 'ask',
+      text: `${name} is open in another terminal (process ${pid}, ${status}). Switching ends it there${ends}${unknown}.${leaves} End it and switch?`,
+      target: pick,
+      pid,
+      isTurn: here.isTurn,
+      key: `${target}\n${pid}\n${there}\n${leaving}\n${turnKey}`,
+    }
+  }
+  if (leaving === '') return { kind: 'go', text: `Switching to ${name}…`, target: pick, isTurn: false, key: target }
+
+  return { kind: 'ask', text: `Switch to ${name}?${leaves}`, target: pick, isTurn: here.isTurn, key: `${target}\n${leaving}\n${turnKey}` }
+}
+
+// What the question on screen named, so a yes to it goes only while that still stands.
+let askedKey: string | undefined
+
+/** Says what came of a switch in the pane, and answers with it. */
+const noteOf = async ($: EngineInterface, from: string, text: string, command?: string) => {
+  await update($, switching, () => ({ from, step: 'note' as const, text, ...(command === undefined ? {} : { command }) }))
+
+  return command === undefined ? text : `${text} ${command}`
+}
+
+/** A new chat in this folder: the engine's `{}`, or where it refuses that, a clear (`{ messages: [] }`), which is one. */
+const newChat = ($: EngineInterface) => $.session.load({}).catch(() => $.session.load({ messages: [] }))
+
+// The numbers the all-chats view last drew a row for, in which chat.
+let drawnRows: { sessionId: string; places: Map<number, string> } | undefined
+
+// True while this process carries a switch out: a second press finds it taken.
+let isGoing = false
+// This process's own pid, as the shell it starts says its parent is: known
+// apart from `claude agents`, so a list that lags can never name it a target.
+// Asked once it answers; a look that fails is asked again next time.
+let ownPid: number | undefined
+const ownPidOf = async ($: EngineInterface) => {
+  if (ownPid !== undefined) return ownPid
+  const said = await $.process.run(['sh', '-c', 'echo $PPID'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
+  const pid = said?.exitCode === 0 ? Number(said.stdout.trim()) : NaN
+  if (Number.isInteger(pid) && pid > 1) ownPid = pid
+
+  return ownPid
+}
+
+/** Whether the session waits on the person now (a permission prompt, a dialog), which a load cannot go under. */
+const isWaiting = async ($: EngineInterface) => {
+  const { state } = (await $.session.info().catch(() => ({}))) as { state?: { status?: string } }
+
+  return state?.status === 'waiting'
+}
+
+/**
+ * Does what a plan that goes says. First everything that can still say no,
+ * before anything is stopped or ended: nothing waits on the person here,
+ * `claude agents` answers, the target is open in no process but the one
+ * named, and this is still the chat it was asked in. Then it stops this
+ * chat's turn and waits for it, ends the process that holds the target and
+ * waits for it to exit, checks the target is open nowhere, and loads it, or
+ * a new chat. Never loads a chat that is still open in a process, or that
+ * `claude agents` could not say is not.
+ */
+const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
+  if (isGoing) return 'A switch is under way.'
+  isGoing = true
+  try {
+    return await going($, plan)
+  } finally {
+    isGoing = false
+  }
+}
+
+/** `goTo`'s work, while it holds the switch. */
+const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
+  const from = await $.session.id()
+  const target = plan.target?.chat.sessionId
+  const name = plan.target === undefined ? 'a new chat' : `"${chatName(plan.target.chat)}"`
+  const command = plan.target === undefined ? undefined : resumeOf(plan.target.chat.cwd, plan.target.chat.sessionId)
+  const say = (text: string, offered?: string) => noteOf($, from, text, offered)
+  // Once the other process is ended, a switch that stops short says how to finish it:
+  // here once what stopped it has passed, or in a terminal of its own (a hook's veto may stand).
+  let ended_ = false
+  const short = (text: string) =>
+    ended_
+      ? say(
+          `${text} Its other terminal was already ended: pick it again here${command === undefined ? '' : ', or run this in a terminal of its own'}${command === undefined ? '.' : ':'}`,
+          command,
+        )
+      : say(text)
+  await update($, switching, () => ({
+    from,
+    step: 'going' as const,
+    text: plan.pid === undefined ? `Switching to ${name}…` : `Ending process ${plan.pid}…`,
+    ...(target === undefined ? {} : { target }),
+  }))
+  try {
+    if (await isWaiting($)) return await say('Something here waits on you (a prompt or a dialog): answer it, then switch.')
+    let row: Live | undefined
+    if (target !== undefined) {
+      const open = await liveNow($, 0)
+      if (open.rows === null) return await say(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): nothing switched.`)
+      row = open.rows.find(one => one.sessionId === target)
+      const why = row === undefined ? undefined : unendableOf(row, open.rows)
+      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: nothing switched.`)
+      if (row !== undefined && row.pid !== plan.pid) {
+        const not = plan.pid === undefined ? '' : `, not ${plan.pid}`
+
+        return await say(`${name} is open in process ${row.pid} now${not}: nothing ended. Pick it again.`)
+      }
+      // Never this process's own: a list that still names its last chat under it is wrong, not a target.
+      const mine = await ownPidOf($)
+      const own = [open.rows.find(one => one.sessionId === from)?.pid, mine]
+      if (row !== undefined && own.includes(row.pid)) return await say(`${name} is listed under this very process: nothing ended.`)
+      // Not knowing which process is this one, none is ended.
+      if (row !== undefined && mine === undefined) return await say(`Can't tell which process is this one: nothing ended. Close ${name} there, then switch.`)
+      // That the process can be told at all, before this chat's turn is stopped for it.
+      if (row !== undefined) {
+        const reach = await $.process.run(['kill', '-0', String(row.pid)]).catch(() => undefined)
+        if (reach?.exitCode !== 0) {
+          const why = reach?.stderr.trim().split('\n')[0] || 'refused'
+          const close = command === undefined ? ' Close it there, then resume it here.' : ' Close it there, then run this:'
+
+          return await say(`Could not reach process ${row.pid} (${why}).${close}`, command)
+        }
+      }
+    }
+    if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: nothing switched.')
+    if (await read($, isWorking)) {
+      // A turn nobody was asked about is not stopped.
+      if (!plan.isTurn) return await say('A turn started here: nothing switched.')
+      const turn = turnNow?.sessionId === from ? turnNow.turnId : undefined
+      if (turn === undefined) return await say('A turn is running here: stop it (Esc), then switch.')
+      await $.turn.abort({ turnId: turn }).catch(() => undefined)
+      if (!(await until($, async () => !(await read($, isWorking))))) return await say('The turn here did not stop: nothing switched.')
+    }
+    if (row !== undefined) {
+      // The pid still holds the chat as the kill goes: a turn's stop may have taken a while.
+      const now = await liveNow($, 0)
+      const still = now.rows?.find(one => one.sessionId === target)
+      if (now.rows === null) return await say(`Can't tell whether ${name} is still open (claude agents did not answer): nothing ended.`)
+      if (still !== undefined && still.pid !== row.pid) return await say(`${name} is open in process ${still.pid} now, not ${row.pid}: nothing ended. Pick it again.`)
+      if (still !== undefined && still.pid === (await ownPidOf($))) return await say(`${name} is listed under this very process: nothing ended.`)
+      const why = still === undefined || now.rows === null ? undefined : unendableOf(still, now.rows)
+      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: nothing ended.`)
+      if (still === undefined) row = undefined
+    }
+    if (row !== undefined) {
+      const killed = await $.process
+        .run(['kill', String(row.pid)], { timeoutMs: AGENTS_MS })
+        .catch((error: unknown) => ({ exitCode: -1, stderr: error instanceof Error ? error.message : String(error) }))
+      if (killed.exitCode !== 0) {
+        const why = killed.stderr.trim().split('\n')[0] || 'refused'
+        const close = command === undefined ? ' Close it there, then resume it here.' : ' Close it there, then run this:'
+
+        return await say(`Could not end process ${row.pid} (${why}).${close}`, command)
+      }
+      ended_ = true
+      const pid = String(row.pid)
+      // A look that fails says nothing: the process is gone only once `kill -0` says so.
+      const isGone = await until($, async () => {
+        const alive = await $.process.run(['kill', '-0', pid]).catch(() => ({ exitCode: 0 }))
+
+        return alive.exitCode !== 0
+      })
+      if (!isGone) return await say(`Process ${pid} has not ended after ${GONE_MS / 1000} s: nothing loaded.`)
+    }
+    if (target !== undefined) {
+      // Never two processes on one transcript: open nowhere, as `claude agents` says now.
+      const open = await liveNow($, 0)
+      if (open.rows === null) return await short(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): nothing loaded.`)
+      if (open.rows.some(one => one.sessionId === target)) return await short(`${name} is still open in another terminal: nothing loaded.`)
+    }
+    if ((await read($, isWorking)) || (await isWaiting($))) return await short('A turn or a prompt is up here: nothing loaded.')
+    if ((await $.session.id()) !== from) return await short('This chat changed meanwhile: nothing loaded.')
+    // A chat planned as ended is still ended: a headless run (which `claude agents` does not list) may have taken it up since.
+    if (target !== undefined && !ended_ && plan.target?.where === 'ended') {
+      const fresh = (await picksNow($)).find(pick => pick.chat.sessionId === target)
+      if (fresh?.where !== 'ended') return await say(`${name} no longer reads as ended: nothing loaded.`)
+    }
+    const loaded = target === undefined ? await newChat($) : await $.session.load({ id: target })
+    if (loaded.skip !== undefined) return await short(`Not switched: ${loaded.skip}.`)
+    await update($, switching, () => null)
+    await update($, panel, () => 'board' as const)
+    // The chat now here has no start of its own: its record is written now.
+    await record($).catch(() => undefined)
+
+    return target === undefined ? 'New chat started.' : `Switched to ${name}.`
+  } catch (error) {
+    return await short(`Not switched: ${error instanceof Error ? error.message : String(error)}.`)
+  }
+}
+
+/**
+ * The person picked a chat in the all-chats view (by its button, or
+ * `/pulse --switch`), or a new chat (`target` none): switches, asks first,
+ * or says why not, and answers in one line. A second `/pulse --switch` for
+ * the chat a question on screen is about is a yes to it (`isAgain`).
+ */
+const choose = async ($: EngineInterface, target: string | undefined, { isAgain = false, isHeld = false } = {}) => {
+  const sessionId = await $.session.id()
+  const was = await read($, switching)
+  if (isGoing) return 'A switch is under way.'
+  // The command again is the yes only to a question put in the last two minutes: an older one is asked anew.
+  const isFresh = was?.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
+  if (isAgain && isFresh && was?.from === sessionId && was.step === 'asked' && was.target === target) return confirm($, { isHeld })
+  const plan = await planOf($, target)
+  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command)
+  if (plan.kind === 'ask') {
+    askedKey = plan.key
+    const at = await $.clock.now()
+    await update($, switching, () => ({
+      from: sessionId,
+      step: 'asked' as const,
+      at,
+      text: plan.text,
+      ...(target === undefined ? {} : { target }),
+      ...(plan.pid === undefined ? {} : { pid: plan.pid }),
+    }))
+
+    return plan.text
+  }
+
+  return later($, plan, isHeld)
+}
+
+/**
+ * Goes with a plan: at once from a press, and from a command's own hook once
+ * it has answered, as the engine loads no chat under a command.
+ */
+const later = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>, isHeld: boolean) => {
+  if (!isHeld) return goTo($, plan)
+  $.clock.after(0, async () => {
+    const said = await goTo($, plan).catch(() => undefined)
+    const was = await read($, switching).catch(() => null)
+    // What came of it, where the pane may not be on screen to say so.
+    if (said !== undefined && was?.step === 'note') $.ui.toast(said)
+  })
+
+  return plan.kind === 'ask' ? `Going ahead: ${plan.text.replace(/\s*[^.?]*\?$/, '')}` : plan.text
+}
+
+/** The person's yes to the question on screen: goes, if what it named still stands; else asks again. */
+const confirm = async ($: EngineInterface, { isHeld = false } = {}) => {
+  const sessionId = await $.session.id()
+  const was = await read($, switching)
+  if (was?.from !== sessionId || was.step !== 'asked') return 'Nothing to say yes to.'
+  const plan = await planOf($, was.target)
+  if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command)
+  if (plan.kind === 'ask' && (plan.key !== askedKey || plan.pid !== was.pid)) {
+    askedKey = plan.key
+    await update($, switching, () => ({ ...was, text: plan.text, ...(plan.pid === undefined ? {} : { pid: plan.pid }) }))
+
+    return `That changed; asked again: ${plan.text}`
+  }
+
+  return later($, plan, isHeld)
+}
+
+/** A press of one of the switcher's own buttons. */
+const act = async ($: EngineInterface, key: Action['key'], surface?: Parameters<typeof $.ui.copy>[0]['surface']) => {
+  const sessionId = await $.session.id()
+  const was = await read($, switching)
+  if (key === 'switch-new') return choose($, undefined)
+  if (key === 'switch-yes') return confirm($)
+  if (was?.from !== sessionId) return undefined
+  // Only the question or note pressed on: another that has taken its place stays.
+  const isSame = (held: Switching | null) => held?.from === was.from && held.step === was.step && held.text === was.text
+  if (key === 'switch-no') return update($, switching, held => (isSame(held) ? null : held))
+  if (key === 'switch-copy' && was.command !== undefined) {
+    const copied = await $.ui.copy({ text: was.command, ...(surface === undefined ? {} : { surface }) }).catch(() => undefined)
+    const text = copied?.isCopied === true ? 'Copied. Paste it in a terminal of its own.' : 'Could not copy it here: select it below.'
+
+    return update($, switching, held => (isSame(held) ? { ...was, text } : held))
+  }
+
+  return undefined
 }
 
 /**
@@ -1485,6 +1944,12 @@ const changeRuns = async ($: EngineInterface, change: (was: Runs, at: number) =>
 const stopped = async ($: EngineInterface, tasks: unknown) => {
   if (!Array.isArray(tasks)) return
   await changeRuns($, (was, at) => stillOut(was, at, tasks as Task[])).catch(() => undefined)
+  // Its background shells, which a switch away from it names, and its record carries.
+  const sessionId = await $.session.id()
+  const count = (tasks as Task[]).filter(task => task?.type === 'shell').length
+  if (count === shellsOf(sessionId) && shellsHere?.sessionId === sessionId) return
+  shellsHere = { sessionId, count }
+  void queued($, undefined, sessionId).catch(() => undefined)
 }
 
 // The looks for the open pane, one after another, so an older one's slower
@@ -1511,7 +1976,7 @@ const look = async ($: EngineInterface, isFresh: boolean) => {
   const [shown, which] = await Promise.all([read($, view), read($, panel)])
   if (shown !== 'full') return
   await treesNow($, sessionId, listed, isFresh)
-  if (which === 'all') await readChats($).catch(() => undefined)
+  if (which === 'all') await Promise.all([readChats($).catch(() => undefined), liveNow($).catch(() => undefined)])
 }
 
 /**
@@ -1887,7 +2352,69 @@ const hidePane = async ($: EngineInterface) => {
 }
 
 /**
- * `/pulse --all`: the pane's `a`. Turns the pane's body to every live chat,
+ * `/pulse --switch <number or id>`: the chat by its number in the all-chats
+ * view or its id (or the start of it), as its button does. Run again while
+ * the pane asks about that chat, it is the yes.
+ */
+const switchTo = async ($: EngineInterface, said: string) => {
+  // A number is the one the person read: the list as last drawn, not one read afresh, where places may have moved.
+  const sessionId = await $.session.id()
+  const text = said.trim()
+  const isNumber = /^\d+$/.test(text)
+  const rows = drawnRows?.sessionId === sessionId ? drawnRows.places : undefined
+  // The chat that number's row was drawn for, as drawn: never a place worked out again, where rows may have moved.
+  const drawn = isNumber ? rows?.get(Number(text)) : undefined
+  if (isNumber && drawn === undefined && rows === undefined && text.length < 4) {
+    return 'No list to pick from yet: /pulse --all shows the chats, numbered.'
+  }
+  const picks = await picksNow($)
+  // A number no row was drawn for (under `+N more`, or above the prompt) picks no place: it may only be the start of an id.
+  const starts = picks.filter(pick => text.length >= 4 && pick.chat.sessionId.startsWith(text))
+  const found =
+    drawn !== undefined
+      ? picks.find(pick => pick.chat.sessionId === drawn)
+      : isNumber
+        ? starts.length === 1
+          ? starts[0]
+          : undefined
+        : pickBy(picks, text)
+  if (found === undefined) return `No chat ${said.trim()} in the list: /pulse --all shows them, numbered.`
+  // A number again while a question is up is its yes only where that row is still the chat asked about.
+  const was = await read($, switching)
+  const isUp = was?.from === sessionId && was.step === 'asked' && was.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
+  if (isNumber && isUp && was?.target !== found.chat.sessionId) {
+    const answer = was?.target === undefined ? '/pulse --new' : `/pulse --switch ${was.target}`
+
+    return `The list has moved: row ${text} is now "${chatName(found.chat)}", not the chat the question on screen is about. To answer it, run ${answer} or press y in the pane; n leaves it.`
+  }
+
+  return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true }), found.chat.sessionId)
+}
+
+/**
+ * A command's answer once the switcher has asked: the pane is shown on every
+ * chat, so its yes is a key away, and the answer says how to give it.
+ */
+const asked = async ($: EngineInterface, text: string, target: string | undefined) => {
+  const [was, sessionId] = await Promise.all([read($, switching), $.session.id()])
+  // Only a question this command has just put: a yes it gave goes on, unasked.
+  if (was?.from !== sessionId || was.step !== 'asked' || was.target !== target || text !== was.text) return text
+  const isAll = (await read($, view)) === 'full' && (await read($, panel)) === 'all' && (await paneNow($)).isSeen
+  if (!isAll) {
+    await settle($).catch(() => undefined)
+    await openPane($, 'full').catch(() => undefined)
+    if ((await read($, view)) === 'full') {
+      await update($, panel, () => 'all' as const)
+      track($)
+    }
+  }
+  const again = was.target === undefined ? '/pulse --new' : `/pulse --switch ${was.target}`
+
+  return `${text} Press y in the pane, or run ${again} again, to go ahead; n to leave things as they are.`
+}
+
+/**
+ * `/pulse --all`: the pane's `a`. Turns the pane's body to every chat,
  * or back to this chat's board, and shows the pane whole for it.
  */
 const toggleAll = async ($: EngineInterface) => {
@@ -1902,7 +2429,7 @@ const toggleAll = async ($: EngineInterface) => {
   else await readChats($).catch(() => undefined)
   track($)
 
-  return isAll ? "Cockpit shows this chat's board." : 'Cockpit shows every live chat. /pulse --all again for this one.'
+  return isAll ? "Cockpit shows this chat's board." : 'Cockpit shows every chat. /pulse --all again for this one.'
 }
 
 /** A span's style as a Text takes it, with nothing left `undefined`. */
@@ -1913,9 +2440,11 @@ const styleOf = ({ color, isDim, isBold }: Span) => ({
 })
 
 // This mod watches: every hook passes its event on unchanged, and one that
-// fails is skipped, so the session behaves the same with or without it. The
-// one thing it does is at the person's own press or command: it sends the
-// answer they picked, from those the board offers, as their next prompt.
+// fails is skipped, so the session behaves the same with or without it. What
+// it does is at the person's own press or command: it sends the answer they
+// picked, from those the board offers, as their next prompt, or switches
+// this terminal to the chat they picked, ending the process that holds it
+// only after their yes.
 export const register: Register = (on, options) => {
   // The `openPane` option: on unless the person turned it off in /config.
   isAutoOpen = (options as { openPane?: unknown } | undefined)?.openPane !== false
@@ -1962,6 +2491,8 @@ export const register: Register = (on, options) => {
       watch($)
       track($)
     }
+    // A switch this module was carrying out when it reloaded is not under way now.
+    await update($, switching, was => (was?.step === 'going' ? null : was)).catch(() => undefined)
     // A turn's end missed while this mod was off would leave every answer
     // refused. An engine that says the session is not busy settles it; one
     // that does not say leaves what is kept.
@@ -1974,6 +2505,14 @@ export const register: Register = (on, options) => {
     // it up too, and a flag set from it would hold every answer back.
     await record($)
     await autoOpen($).catch(() => undefined)
+    // Which process holds this chat, for its record: asked once, never waited for.
+    void liveNow($)
+      .then(async open => {
+        const [sessionId, held] = await Promise.all([$.session.id(), read($, kept)])
+        const pid = open.rows?.find(row => row.sessionId === sessionId)?.pid
+        if (pid !== undefined && held?.sessionId === sessionId && held.auto.pid !== pid) await queued($, undefined, sessionId)
+      })
+      .catch(() => undefined)
 
     return started
   }).catch(($, e, next) => next(e))
@@ -1992,6 +2531,10 @@ export const register: Register = (on, options) => {
       await update($, vouched, was => (was?.sessionId === e.sessionId ? null : was)).catch(() => undefined)
     }
     if (e.reason === 'clear' || e.reason === 'resume') {
+      // What `claude agents` said named the chat leaving under this process: asked afresh from here.
+      liveAsk = undefined
+      liveGen += 1
+      await update($, live, () => null).catch(() => undefined)
       await update($, kept, () => null)
       await update($, answered, () => null)
       await update($, isWorking, () => false)
@@ -2073,7 +2616,13 @@ export const register: Register = (on, options) => {
 
       return { text: await send($, rest, { act, isHeld: true }) }
     }
+    if (name === '--switch') {
+      if (rest === undefined) return { text: FLAG_USAGE }
+
+      return { text: await switchTo($, rest) }
+    }
     if (rest !== undefined) return { text: FLAG_USAGE }
+    if (name === '--new') return { text: await asked($, await choose($, undefined, { isAgain: true, isHeld: true }), undefined) }
     // The person has the pane in hand: it is not opened on its own after this.
     await settle($).catch(() => undefined)
     if (name === '--hide') return { text: await hidePane($) }
@@ -2405,6 +2954,7 @@ export const register: Register = (on, options) => {
     // Below the floor the cockpit is off: the event goes on untouched.
     if (await isOffNow($)) return next(e)
     if (e.agentId === undefined) {
+      turnNow = { sessionId: await $.session.id(), turnId: e.turnId }
       tell($, async () => ({ type: 'turn.start', ...snapshotOf(await usageNow($)) }))
       await update($, isWorking, () => true)
       await record($, 'working')
@@ -2451,6 +3001,7 @@ export const register: Register = (on, options) => {
       return done
     }
     const { reason, durationMs } = e
+    turnNow = undefined
     tell($, async () => ({
       type: 'turn.end',
       reason,
@@ -2518,7 +3069,7 @@ export const register: Register = (on, options) => {
     const was = (await read($, answered)) ?? undefined
     const note = (await read($, asking)) ?? undefined
     const width = Math.max(NARROW, e.props.bodyColumns)
-    const [sessionId, which, out, worktrees, listed, isTurn, inFlight, flows] = await Promise.all([
+    const [sessionId, which, out, worktrees, listed, isTurn, inFlight, flows, open, asked_] = await Promise.all([
       $.session.id(),
       read($, panel),
       read($, agentsNow),
@@ -2527,6 +3078,8 @@ export const register: Register = (on, options) => {
       read($, isWorking),
       read($, refreshing),
       read($, runs),
+      read($, live),
+      read($, switching),
     ])
     // The refresh works between turns only: greyed while one runs, or while
     // a press's prompt is on its way in.
@@ -2536,13 +3089,36 @@ export const register: Register = (on, options) => {
     const ran = flows?.sessionId === sessionId ? flows : undefined
     const isShort = e.props.placement === 'inline'
     const isAll = which === 'all' && !isCompact && held !== null
+    // This chat is busy while its turn, an agent, a background shell or a workflow run is going.
+    const isHereBusy =
+      isTurn ||
+      (agents?.rows ?? []).some(row => OUT.has(row.status)) ||
+      shellsOf(sessionId) > 0 ||
+      (ran?.rows ?? []).some(run => run.status === 'running')
+    const project = folderOf(held?.transcriptPath)
+    const picks = isAll
+      ? picksOf(listed?.rows ?? [], {
+          self: sessionId,
+          now: listed?.at ?? 0,
+          ...(project === undefined ? {} : { project }),
+          ...(held === null ? {} : { cwd: held.cwd }),
+          live: open,
+        })
+      : []
+    if (isAll) drawnRows = { sessionId, places: new Map(rowsShown(picks, isShort).shown.map(pick => [pick.place, pick.chat.sessionId])) }
     const lines: Line[] =
       held === null
         ? [{ spans: [{ text: NO_RECORD, isDim: true }], isWrapped: true }]
         : e.props.placement === 'widget'
           ? [{ spans: rowOf(held, undefined) }]
           : isAll
-            ? allOf(held, listed?.rows ?? [], { width, now: listed?.at ?? 0, isShort })
+            ? allOf(held, picks, {
+                width,
+                now: listed?.at ?? 0,
+                isShort,
+                isHereBusy,
+                ...(asked_?.from === sessionId ? { switching: asked_ } : {}),
+              })
             : paneOf(held, {
                 width,
                 isCompact,
@@ -2562,7 +3138,7 @@ export const register: Register = (on, options) => {
     // a band of its own, and a callout's lines in a frame of the warning
     // colour, the frame and its padding taking `FRAME` cells.
     const drawLine = (line: Line, room: number) => {
-      const { spans, isWrapped, isHead, choices, callout } = line
+      const { spans, isWrapped, isHead, choices, callout, pick, actions } = line
       if (callout !== undefined) {
         return (
           <Box flexDirection="column" borderStyle="round" borderColor="warning" paddingX={1}>
@@ -2590,6 +3166,16 @@ export const register: Register = (on, options) => {
           </Box>
         )
       }
+      // The switcher's own buttons: yes, no, copy, a new chat.
+      if (actions !== undefined) {
+        return (
+          <Box gap={2}>
+            {actions.map(({ key, label, hotkey }) => (
+              <Button key={key} label={label} hotkey={hotkey} plain onPress={press => act($, key, press.surface)} />
+            ))}
+          </Box>
+        )
+      }
       const textsOf = (shown: readonly Span[]) =>
         shown.map(span =>
           span.href === undefined ? (
@@ -2598,6 +3184,22 @@ export const register: Register = (on, options) => {
             <Link href={span.href} label={span.text} />
           ),
         )
+      // A chat's row: its button, which picks it, then the row as text.
+      if (pick !== undefined) {
+        return (
+          <Box gap={1}>
+            <Button
+              key={pick.key}
+              label={pick.label}
+              plain
+              {...(pick.hotkey === undefined ? {} : { hotkey: pick.hotkey })}
+              {...(pick.isDim === true ? { dimColor: true } : {})}
+              onPress={() => choose($, pick.key.slice('chat-'.length))}
+            />
+            <Text wrap="truncate-end">{textsOf(spans)}</Text>
+          </Box>
+        )
+      }
       if (isHead !== true) {
         return (
           <Box>

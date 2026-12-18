@@ -247,7 +247,7 @@ const recordOf = (sessionId: string, at: string, more: Record<string, unknown> =
   })
 const fileOf = (sessionId: string) => FILE.replace(SESSION, sessionId)
 
-test('`a` shows every live chat of the last week, sorted as recon sorts them, and again goes back', CLOSED, async ($, on) => {
+test('`a` shows every chat of the last week, the live ones sorted as recon sorts them, the ended after, and again goes back', CLOSED, async ($, on) => {
   const { writes } = host($, on, { ...WORLD, agents: [] })
   const ago = (ms: number) => new Date(NOON - ms).toISOString()
   writes.set(fileOf('s-idle'), recordOf('s-idle', ago(2 * 60 * MINUTE), { name: 'CSV export', usage: { contextPercent: 12 } }))
@@ -276,17 +276,23 @@ test('`a` shows every live chat of the last week, sorted as recon sorts them, an
   const { lines, links } = await paneOn($, { bodyColumns: 100 })
   expect(lines.slice(1)).toEqual([
     `─ Chats (4) ${'─'.repeat(100 - 12)}`,
-    // Needs you first, however old; then by last activity; this chat marked.
-    '› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?',
-    '  ◆ shop  Billing  ✔1  needs you: Ship it?',
-    '  ▶ shop  ▶2',
-    '  · shop  CSV export  idle 2h  ctx 12%',
+    // Needs you first, however old; then by last activity. This chat is
+    // here; where the others run is not known while `claude agents` cannot say.
+    '[1: here]   idle  ◆ lumen  Search rework  ✔1  needs you: Fix locale here or later?',
+    '[2: ?]            ◆ shop  Billing  ✔1  needs you: Ship it?',
+    '[3: ?]            ▶ shop  ▶2',
+    '[4: ?]            · shop  CSV export  idle 2h  ctx 12%',
+    // An ended chat is one to switch back to: under its own rule, the latest first.
+    `─ Ended (1) ${'─'.repeat(100 - 12)}`,
+    '[5: ended]        · shop  1m ago',
+    '[+: new chat]',
   ])
   expect(links).toEqual([
     ['Search rework', `http://127.0.0.1:4747/#/s/${SESSION}`],
     ['Billing', 'http://127.0.0.1:4747/#/s/s-asks'],
     ['shop', 'http://127.0.0.1:4747/#/s/s-busy'],
     ['CSV export', 'http://127.0.0.1:4747/#/s/s-idle'],
+    ['shop', 'http://127.0.0.1:4747/#/s/s-ended'],
   ])
 
   // Read-only: no answer buttons for any chat, this one's included.
@@ -313,9 +319,12 @@ test('chats sort needs-you first, then by last activity, then by id', () => {
   expect(sorted.map(one => one.sessionId)).toEqual(['e', 'd', 'c', 'a', 'b'])
 })
 
-test('a record that is not one, or of an ended chat, is no chat; its last activity is its latest time', () => {
+test('a record that is not one is no chat, an ended one is marked so with no question, and its last activity is its latest time', () => {
   expect(chatOf({ v: 2, sessionId: 's', product: 'p', auto: {} })).toBeUndefined()
-  expect(chatOf({ v: 1, sessionId: 's', product: 'p', auto: { endedAt: 'x' } })).toBeUndefined()
+  const asks = { title: 'Billing', units: [], steps: [], needsYou: { question: 'Ship it?', answers: [] } }
+  const ended = chatOf({ v: 1, sessionId: 's', product: 'p', auto: { endedAt: 'x' }, board: asks })
+  expect(ended?.isEnded).toBe(true)
+  expect(ended?.question).toBeUndefined()
   const one = chatOf(
     JSON.parse(
       recordOf('s', '2026-01-01T10:00:00Z', {
@@ -328,10 +337,13 @@ test('a record that is not one, or of an ended chat, is no chat; its last activi
   expect(chatOf(JSON.parse(recordOf('s', '2026-01-01T10:00:00Z', { name: 'Shop' })))?.title).toBe('')
 })
 
-test('at 40 columns a chat row is cut at the edge, its marker and symbol kept', () => {
+/** A chat as the switcher numbers it: this one, here, first. */
+const here = (chat: Parameters<typeof sortChats>[0][number]) => ({ place: 1, chat, where: 'here' as const, isSameProject: true })
+
+test('at 40 columns a chat row is cut at the edge, its button, state and symbol kept', () => {
   const [row] = chatsOf(
     [
-      {
+      here({
         sessionId: 's',
         product: 'lumen',
         title: 'Search rework with a long name',
@@ -341,20 +353,22 @@ test('at 40 columns a chat row is cut at the edge, its marker and symbol kept', 
         agentsOut: 0,
         lastTurnAt: '',
         lastAt: 0,
-      },
+      }),
     ],
-    { width: 40, now: NOON, self: 's', isShort: false },
+    { width: 40, now: NOON },
   )
   const text = (row?.spans ?? []).map(span => span.text).join('')
-  expect(text.startsWith('› ◆ lumen')).toBe(true)
-  expect([...text].length).toBe(40)
+  expect(row?.pick).toEqual({ key: 'chat-s', label: 'here', hotkey: '1' })
+  expect(text.startsWith(' idle  ◆ lumen')).toBe(true)
+  // The button takes `1: here` and a gap: the rest is the row's.
+  expect([...text].length).toBe(40 - 8)
   expect(text.endsWith('…')).toBe(true)
 })
 
 test('narrow, a chat row cuts its context fill first and keeps its question', () => {
   const [row] = chatsOf(
     [
-      {
+      here({
         sessionId: 's',
         product: 'lumen',
         title: 'Search rework',
@@ -365,12 +379,12 @@ test('narrow, a chat row cuts its context fill first and keeps its question', ()
         agentsOut: 0,
         lastTurnAt: '',
         lastAt: 0,
-      },
+      }),
     ],
-    { width: 60, now: NOON, self: 's', isShort: false },
+    { width: 73, now: NOON },
   )
   const text = (row?.spans ?? []).map(span => span.text).join('')
-  expect(text).toBe('› ◆ lumen  Search rework  ✔1  needs you: Fix locale here or…')
+  expect(text).toBe(' idle  ◆ lumen  Search rework  ✔1  needs you: Fix locale here or…')
 })
 
 test('the all-chats view reads a record again only when its file has changed, and skips one too big to be one', CLOSED, async ($, on) => {

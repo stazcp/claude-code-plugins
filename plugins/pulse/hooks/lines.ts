@@ -1,7 +1,8 @@
 import type { Color } from 'claude-code'
 
-import type { Agent, Auto, Chat, Pr, PulseRecord, Run, Runs, Step, Unit, Usage, Worktree } from '../types'
+import type { Agent, Auto, Chat, Pr, PulseRecord, Run, Runs, Step, Switching, Unit, Usage, Worktree } from '../types'
 import { isRecent } from './swarm'
+import type { Pick } from './switch'
 
 /** A run of text in one style; with `href`, a link where the site draws them. */
 export type Span = { text: string; color?: Color; isDim?: true; isBold?: true; href?: string }
@@ -26,7 +27,14 @@ export type Line = {
   trailShort?: Span[]
   choices?: Choice[]
   callout?: Line[]
+  /** A chat's row in the all-chats view: the button that picks it, drawn before the spans. */
+  pick?: { key: string; label: string; hotkey?: string; isDim?: true }
+  /** The chat switcher's own buttons: yes, no, copy, a new chat. */
+  actions?: Action[]
 }
+
+/** One of the chat switcher's buttons, by the key its press is known by. */
+export type Action = { key: 'switch-yes' | 'switch-no' | 'switch-copy' | 'switch-new'; label: string; hotkey: string }
 
 /** What became of the board's question: the answer sent for it, or why none was. */
 export type Answered = { key: string; sent?: string; note?: string }
@@ -1110,8 +1118,8 @@ const treesLines = (worktrees: readonly Worktree[], width: number): Line[] => {
 }
 
 /**
- * One chat from its record as read from disk, or none: a record that is not
- * one, or of a chat that has ended.
+ * One chat from its record as read from disk, or none for a record that is
+ * not one. A chat that has ended is one still, marked so, with no question.
  */
 export const chatOf = (raw: unknown): Chat | undefined => {
   const record = (raw ?? {}) as Record<string, unknown>
@@ -1120,7 +1128,8 @@ export const chatOf = (raw: unknown): Chat | undefined => {
   const { sessionId, product, name, updatedAt } = record
   const isText = (value: unknown): value is string => typeof value === 'string'
   if (record.v !== 1 || !isText(sessionId) || sessionId === '' || !isText(product)) return undefined
-  if (typeof auto !== 'object' || auto === null || auto.endedAt !== undefined) return undefined
+  if (typeof auto !== 'object' || auto === null) return undefined
+  const isEnded = auto.endedAt !== undefined
   const turn = (isText(auto.turn) && TURNS.includes(auto.turn) ? auto.turn : 'idle') as Chat['turn']
   const lastTurnAt = isText(auto.lastTurnAt) ? auto.lastTurnAt : ''
   const at = (value: unknown) => (isText(value) ? Date.parse(value) || 0 : 0)
@@ -1139,6 +1148,8 @@ export const chatOf = (raw: unknown): Chat | undefined => {
   // Its swarm, from pulse 0.10.0 on; an older record's has none.
   const swarm = (typeof record.agents === 'object' && record.agents !== null ? record.agents : {}) as Record<string, unknown>
   const workflows = count(swarm.workflows)
+  const { cwd, transcriptPath } = record
+  const project = isText(transcriptPath) && transcriptPath.startsWith('/') ? transcriptPath.slice(0, transcriptPath.lastIndexOf('/')) : ''
 
   return {
     sessionId,
@@ -1146,7 +1157,7 @@ export const chatOf = (raw: unknown): Chat | undefined => {
     title: title.toLowerCase() === flat(product).toLowerCase() ? '' : title,
     turn,
     syms: steps.length > 0 ? steps : rowsOf(board?.units),
-    ...(isText(asked?.question) && asked.question.trim() !== '' ? { question: asked.question } : {}),
+    ...(!isEnded && isText(asked?.question) && asked.question.trim() !== '' ? { question: asked.question } : {}),
     ...(typeof percent === 'number' && Number.isFinite(percent) ? { contextPercent: Math.round(percent) } : {}),
     agentsOut,
     ...(workflows === 0
@@ -1154,6 +1165,10 @@ export const chatOf = (raw: unknown): Chat | undefined => {
       : { workflows, workflowAgents: count(swarm.workflowAgents), workflowFailed: count(swarm.workflowFailed) }),
     lastTurnAt,
     lastAt: Math.max(at(updatedAt), at(auto.lastTurnAt), at(auto.turnStartedAt)),
+    ...(isText(cwd) && cwd.startsWith('/') ? { cwd } : {}),
+    ...(project === '' ? {} : { project }),
+    ...(isEnded ? { isEnded: true as const } : {}),
+    ...(Number.isInteger(auto.shells) && (auto.shells as number) >= 0 ? { shells: auto.shells as number } : {}),
   }
 }
 
@@ -1203,23 +1218,35 @@ const swarmSpans = (chat: Chat): Span[] => {
   )
 }
 
+// The most ended chats the all-chats view lists, under their own rule.
+const ENDED_ROWS = 10
+// The where of a chat as its row's button says it, and the cells the widest takes.
+const WHERE: Record<Pick['where'], string> = { here: 'here', open: 'open', ended: 'ended', unknown: '?' }
+const WHERE_CELLS = 5
+// How a live chat stands, in a word, and the cells the widest takes.
+const STATE_CELLS = 5
+// The most digits that pick a chat by its number.
+const PICKED = 9
+
 /**
- * Every chat, a row each, this one marked `›`: how it stands, its product
- * and title (a link to its page in recon), its symbols counted, then its
- * question, else its swarm (agents out and workflow runs), else how long it
- * has been quiet, and its context fill last, so a narrow row loses the fill
- * before the question.
- *   › ◆ lumen  Search rework  ✔3 ▶1  needs you: Fix locale here or later?  ctx 42%
- *     ▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)
- *     · shop  CSV export  ✔4  idle 2h  ctx 12%
+ * Every chat, a row each: a button that picks it, saying where it runs (here,
+ * open in another terminal, ended, `?` where that is not known) with its
+ * number as its key, then how a live one stands (busy, idle, waits), how it
+ * stands on its board, its product and title (a link to its page in recon),
+ * its symbols counted, then its question, else its swarm (agents out and
+ * workflow runs), else how long it has been quiet, and its context fill
+ * last, so a narrow row loses the fill before the question. A chat of
+ * another project, which this terminal cannot load, has its button dim.
+ *   1: here   busy  ◆ lumen  Search rework  ✔3 ▶1  needs you: Fix locale here or later?  ctx 42%
+ *   2: open   idle  ▶ skillz  pulse: one plugin  ▶2 · wf 2 (112 agents)
+ *   3: ended        · shop  CSV export  ✔4  2h ago  ctx 12%
  */
 export const chatsOf = (
-  chats: readonly Chat[],
-  { width, now, self, isShort }: { width: number; now: number; self: string; isShort: boolean },
-): Line[] => {
-  const shown = isShort ? chats.slice(0, SHORT + 2) : chats.slice(0, ROWS)
-  const rows = shown.map((chat): Line => {
-    const isSelf = chat.sessionId === self
+  picks: readonly Pick[],
+  { width, now, isHereBusy = false }: { width: number; now: number; isHereBusy?: boolean },
+): Line[] =>
+  picks.map((pick): Line => {
+    const { chat, where, place, isSameProject } = pick
     const href = SAFE_ID.test(chat.sessionId) ? `${RECON}${chat.sessionId}` : undefined
     const linked = (text: string): Span => ({ text, ...(href === undefined ? {} : { href }) })
     const title = cut(chat.title, NAMED)
@@ -1227,61 +1254,150 @@ export const chatsOf = (
     const counts = joined(countsOf(chat.syms.map(sym => ({ sym }))), { text: ' ' })
     const percent = chat.contextPercent
     const age = Date.parse(chat.lastTurnAt)
-    const quiet = `${chat.turn === 'idle' ? 'idle' : `last turn ${chat.turn}`}${Number.isNaN(age) ? '' : ` ${spanOf(now - age)}`}`
-    const swarm = swarmSpans(chat)
+    const isEnded = where === 'ended'
+    const quiet = isEnded
+      ? spanOf(now - chat.lastAt) === '' ? '' : `${spanOf(now - chat.lastAt)} ago`
+      : `${chat.turn === 'idle' ? 'idle' : `last turn ${chat.turn}`}${Number.isNaN(age) ? '' : ` ${spanOf(now - age)}`}`
+    const swarm = isEnded ? [] : swarmSpans(chat)
     const tail: Span[] =
-      chat.question !== undefined
+      chat.question !== undefined && !isEnded
         ? [{ text: 'needs you: ', color: 'warning', isBold: true }, { text: flat(chat.question) }]
         : swarm.length > 0
           ? swarm
-          : chat.turn === 'working'
+          : chat.turn === 'working' && !isEnded
             ? [{ text: 'working', color: 'claude' }]
-            : [{ text: quiet, isDim: true }]
-
-    const sym = chatSym(chat)
+            : quiet === ''
+              ? []
+              : [{ text: quiet, isDim: true }]
+    const state =
+      where === 'here'
+        ? isHereBusy ? 'busy' : 'idle'
+        : where === 'open'
+          ? pick.live?.status === 'idle' ? 'idle' : pick.live?.status === 'waiting' ? 'waits' : 'busy'
+          : ''
+    const sym = isEnded ? { ...chatSym(chat), color: undefined, isDim: true as const } : chatSym(chat)
+    const hotkey = place <= PICKED ? String(place) : undefined
+    const label = hotkey === undefined ? `${place}: ${WHERE[where]}` : WHERE[where]
+    // The button's own cells (`1: ` before a label with a hotkey), and the gap after it.
+    const taken = (hotkey === undefined ? 0 : 3) + sized(label) + 1
+    const row = joined(
+      [
+        [title === '' ? { ...linked(product), isBold: true } : { text: product, isBold: true }],
+        ...(title === '' ? [] : [[linked(title)]]),
+        ...(counts.length === 0 ? [] : [counts]),
+        ...(tail.length === 0 ? [] : [tail]),
+        ...usageSpans(percent === undefined ? undefined : { contextPercent: percent }),
+      ],
+      { text: GAP },
+    )
 
     return {
+      pick: {
+        key: `chat-${chat.sessionId}`,
+        label,
+        ...(hotkey === undefined ? {} : { hotkey }),
+        ...(isSameProject || where === 'here' ? {} : { isDim: true as const }),
+      },
       spans: fit(
         [
-          isSelf ? { text: '› ', color: 'claude', isBold: true } : { text: '  ' },
+          { text: ' '.repeat(Math.max(0, WHERE_CELLS - sized(WHERE[where]))) },
+          { text: pad(state, STATE_CELLS), isDim: true },
+          { text: ' ' },
           { ...sym, text: `${sym.text} ` },
-          ...joined(
-            [
-              [title === '' ? { ...linked(product), isBold: true } : { text: product, isBold: true }],
-              ...(title === '' ? [] : [[linked(title)]]),
-              ...(counts.length === 0 ? [] : [counts]),
-              tail,
-              ...usageSpans(percent === undefined ? undefined : { contextPercent: percent }),
-            ],
-            { text: GAP },
-          ),
+          ...row,
         ],
-        width,
+        Math.max(0, width - taken),
       ),
     }
   })
 
+/**
+ * The chats the all-chats view draws a row for: the live ones up to `ROWS`
+ * (a few above the prompt), then the ended ones up to `ENDED_ROWS` (none
+ * above the prompt). A number past those picks nothing.
+ */
+export const shownOf = (picks: readonly Pick[], isShort = false) => {
+  const live = picks.filter(pick => pick.where !== 'ended')
+  const ended = picks.filter(pick => pick.where === 'ended')
+  const shownLive = isShort ? live.slice(0, SHORT + 2) : live.slice(0, ROWS)
+  const shownEnded = isShort ? [] : ended.slice(0, ENDED_ROWS)
+
+  return { live, ended, shownLive, shownEnded, shown: [...shownLive, ...shownEnded] }
+}
+
+/**
+ * The switcher's lines: its question in a frame with its yes and no, a line
+ * while a switch is under way, or what came of one, with the command to copy
+ * where it offers one.
+ */
+export const switchingOf = (switching: Switching): Line[] => {
+  const text: Line = { spans: [{ text: switching.text }], isWrapped: true }
+  if (switching.step === 'going') return [{ spans: [{ text: switching.text, isDim: true }], isWrapped: true }]
+  if (switching.step === 'asked') {
+    return [
+      {
+        spans: [],
+        callout: [
+          text,
+          {
+            spans: [],
+            actions: [
+              { key: 'switch-yes', label: 'yes', hotkey: 'y' },
+              { key: 'switch-no', label: 'no', hotkey: 'n' },
+            ],
+          },
+        ],
+      },
+    ]
+  }
+
   return [
-    ...rows,
-    ...(chats.length > shown.length
-      ? [{ spans: [{ text: `+${chats.length - shown.length} more`, isDim: true as const }] }]
-      : []),
+    text,
+    ...(switching.command === undefined ? [] : [{ spans: [{ text: switching.command, color: 'claude' as const }], isWrapped: true as const }]),
+    {
+      spans: [],
+      actions: [
+        ...(switching.command === undefined ? [] : [{ key: 'switch-copy' as const, label: 'copy', hotkey: 'c' }]),
+        { key: 'switch-no', label: 'ok', hotkey: 'n' },
+      ],
+    },
   ]
 }
 
-/** The all-chats view: the head on its band, then every chat under a rule. */
+/**
+ * The all-chats view: the head on its band, the switcher's question or note,
+ * then every live chat (or one not known to be ended) under a rule, the ended
+ * ones under their own, and the
+ * new-chat button. Above the prompt, where rows are scarce, the ended ones
+ * are left out.
+ */
 export const allOf = (
   held: PulseRecord,
-  chats: readonly Chat[],
-  { width, now, isShort }: { width: number; now: number; isShort: boolean },
+  picks: readonly Pick[],
+  {
+    width,
+    now,
+    isShort,
+    switching,
+    isHereBusy = false,
+  }: { width: number; now: number; isShort: boolean; switching?: Switching; isHereBusy?: boolean },
 ): Line[] => {
   const [head] = paneOf(held, { width, isCompact: false, isShort })
+  const { live, ended, shownLive, shownEnded } = shownOf(picks, isShort)
+  const more = (all: readonly Pick[], shown: readonly Pick[]): Line[] =>
+    all.length > shown.length ? [{ spans: [{ text: `+${all.length - shown.length} more`, isDim: true }] }] : []
+  const rows = (shown: readonly Pick[]) => chatsOf(shown, { width, now, isHereBusy })
 
   return [
     ...(head === undefined ? [] : [head]),
-    ...(isShort ? [] : [ruleOf(`Chats (${chats.length})`, width)]),
-    ...(chats.length === 0
+    ...(switching === undefined ? [] : switchingOf(switching)),
+    ...(isShort ? [] : [ruleOf(`Chats (${live.length})`, width)]),
+    ...(live.length === 0
       ? [{ spans: [{ text: 'No chats in the last 7 days.', isDim: true as const }] }]
-      : chatsOf(chats, { width, now, self: held.sessionId, isShort })),
+      : [...rows(shownLive), ...more(live, shownLive)]),
+    ...(shownEnded.length === 0
+      ? []
+      : [ruleOf(`Ended (${ended.length})`, width), ...rows(shownEnded), ...more(ended, shownEnded)]),
+    { spans: [], actions: [{ key: 'switch-new', label: 'new chat', hotkey: '+' }] },
   ]
 }

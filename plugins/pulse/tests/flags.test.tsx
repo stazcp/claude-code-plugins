@@ -87,20 +87,21 @@ test('a flag with words after it is told how the flags go', CLOSED, async ($, on
   const ran = skill(on)
   const { panes } = host($, on, REPO)
   await $.session.start(START)
-  const usage = 'Usage: /pulse --open, --min, --hide, --all, or --answer <number or answer>; /pulse alone prints the board.'
+  const usage =
+    'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, or --new; /pulse alone prints the board.'
   expect(await pulseCommand($, '--hide now')).toBe(usage)
   expect(await pulseCommand($, '--answer')).toBe(usage)
   expect([...panes]).toEqual([])
   expect(ran).toEqual([])
 })
 
-test('--all shows every live chat in the pane, and again goes back', CLOSED, async ($, on) => {
+test('--all shows every chat in the pane, and again goes back', CLOSED, async ($, on) => {
   skill(on)
   const { panes } = host($, on, REPO)
   await $.session.start(START)
   await $.turn.complete(TURN)
 
-  expect(await pulseCommand($, '--all')).toBe('Cockpit shows every live chat. /pulse --all again for this one.')
+  expect(await pulseCommand($, '--all')).toBe('Cockpit shows every chat. /pulse --all again for this one.')
   expect([...panes]).toEqual(['cockpit'])
   expect((await paneOn($)).all).toBe('this chat')
   expect(await pulseCommand($, '--all')).toBe("Cockpit shows this chat's board.")
