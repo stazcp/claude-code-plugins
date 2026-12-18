@@ -142,7 +142,9 @@ chat here. recon never does this; it is read-only, and shows the same "running w
   holding that chat and not being this process, `kill -0` reaching it, this still the chat asked in; the pid is
   checked again just before the kill), then this chat's turn is stopped if asked about, then `kill <pid>`, then up to 10 s of
   `kill -0` until it has exited, then `claude agents` again, which must not list the chat. Only then is it loaded.
-  A background session (`kind` other than `interactive`) is not ended from here. **Never load a chat that is still
+  Only an interactive session (`kind` said, `interactive`) with a pid of its own, in a process holding no other chat,
+  is ended (a process can hold several conversations, and ending it ends them all); anything else is refused with
+  the reason. A row with no usable pid still marks its chat live. **Never load a chat that is still
   live**, and never load anything while `claude agents` can't say. A kill that is
   refused (a sandbox) says so and offers the command to copy.
 - **New chat:** `+`, or `/pulse --new`. `$.session.load({})` is refused by a host check on 2.1.347 ("takes { id },
@@ -151,7 +153,7 @@ chat here. recon never does this; it is read-only, and shows the same "running w
 - **`/pulse --switch <n or id>`** (the number in the list, the id, or a unique start of it) and **`/pulse --new`**,
   answered by the mod with no model turn. Where they ask, they show the pane on the all-chats view; the same
   command again (within two minutes of the question), or `y` there, is the yes. The switch itself starts once the command has answered. A number is the
-  one the list last drew a row for, never one read afresh.
+  chat the list last drew that row for (kept by its id as drawn), never a place worked out afresh.
 
 ### Switching state
 

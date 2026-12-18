@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { liveOf, pickBy, picksOf, resumeOf, runningOf } from '../hooks/switch'
+import { liveOf, pickBy, picksOf, resumeOf, runningOf, unendableOf } from '../hooks/switch'
 import type { Chat } from '../types'
 import { PANE, RUN, linesIn, paneOn } from './draw'
 import type { Engine } from './draw'
@@ -38,7 +38,7 @@ const recordOf = (sessionId: string, more: Record<string, unknown> = {}) =>
 
 /** A chat with its records on disk, and `claude agents` listing this chat and the open one. */
 const seeded = ($: Engine, on: Parameters<typeof host>[1], more: Parameters<typeof host>[2] = {}) => {
-  const made = host($, on, { ...REPO, agents: [], live: [{ sessionId: SESSION, pid: 100, status: 'idle' }, { sessionId: OPEN, pid: 4242, status: 'busy' }], ...more })
+  const made = host($, on, { ...REPO, agents: [], live: [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }, { sessionId: OPEN, pid: 4242, status: 'busy', kind: 'interactive' }], ...more })
   const ended = (ms: number) => ({ turn: 'idle', agentsOut: 0, shells: 0, lastTurnAt: ago(ms), endedAt: ago(ms) })
   made.writes.set(fileOf(ENDED), recordOf(ENDED, { name: 'Old search', auto: ended(2 * MINUTE), updatedAt: ago(2 * MINUTE) }))
   made.writes.set(
@@ -89,12 +89,26 @@ test('the resume command is offered only for a UUID-shaped id and a folder it ca
   expect(resumeOf(undefined, AWAY)).toBeUndefined()
 })
 
-test('`claude agents --json` is read for each chat with an id and a pid, and nothing else', () => {
+test('`claude agents --json` is read for each chat with an id, a pid kept only where usable', () => {
   expect(liveOf('not json')).toBeUndefined()
   expect(liveOf('{}')).toBeUndefined()
   expect(
     liveOf('[{"sessionId":"a","pid":12,"status":"idle","kind":"interactive"},{"sessionId":"b","pid":"12"},{"pid":3},{"sessionId":"c","pid":1}]'),
-  ).toEqual([{ sessionId: 'a', pid: 12, status: 'idle', kind: 'interactive' }])
+  ).toEqual([
+    { sessionId: 'a', pid: 12, status: 'idle', kind: 'interactive' },
+    // Live all the same: no process to end.
+    { sessionId: 'b', status: 'busy' },
+    { sessionId: 'c', status: 'busy' },
+  ])
+})
+
+test('only an interactive session with a pid of its own, holding no other chat, is one pulse ends', () => {
+  const row = { sessionId: 'a', pid: 12, status: 'idle', kind: 'interactive' }
+  expect(unendableOf(row, [row])).toBeUndefined()
+  expect(unendableOf({ ...row, pid: undefined }, [])).toBe('claude agents gives no process for it')
+  expect(unendableOf({ sessionId: 'a', pid: 12, status: 'idle' }, [])).toBe('claude agents does not say what kind of session it is')
+  expect(unendableOf({ ...row, kind: 'background' }, [])).toBe('it runs as a background session (process 12)')
+  expect(unendableOf(row, [row, { ...row, sessionId: 'b' }])).toBe('its process 12 also holds 1 other chat, which ending it would end too')
 })
 
 test('what runs in a chat is said in words, and a chat is named by its number, its id or its id’s start', () => {
@@ -389,7 +403,7 @@ test('a background session is not ended from here', CLOSED, async ($, on) => {
   await ui.press({ key: `chat-${OPEN}` })
   await ui.unmount()
   expect((await body($))[0]).toBe(
-    '"Filters" runs as a background session (process 4242), which pulse does not end: stop it with claude agents, then switch.',
+    '"Filters" is open in another terminal, and it runs as a background session (process 4242), so pulse does not end it: close it there, then switch.',
   )
   expect(kills()).toEqual([])
   expect(loads).toEqual([])
@@ -421,21 +435,23 @@ test('this process is never ended, even where `claude agents` lists a chat under
   const ui = await allChats($)
   await ui.press({ key: `chat-${OPEN}` })
   // As the yes goes, the list names the open chat under this very process.
-  world.live = [{ sessionId: SESSION, pid: 100, status: 'idle' }, { sessionId: OPEN, pid: 100, status: 'busy' }]
+  world.live = [
+    { sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' },
+    { sessionId: OPEN, pid: 100, status: 'busy', kind: 'interactive' },
+  ]
   await ui.press({ key: 'switch-yes' })
-  expect((await body($, ui))[0]).toBe('"Filters" is open in process 100 now, not 4242: nothing ended. Pick it again.')
-  await ui.press({ key: 'switch-no' })
-  await ui.press({ key: `chat-${OPEN}` })
-  await ui.press({ key: 'switch-yes' })
+  // That process holds this chat too: never one to end.
+  expect((await body($, ui))[0]).toBe(
+    '"Filters" is open in another terminal, and its process 100 also holds 1 other chat, which ending it would end too, so pulse does not end it: nothing switched.',
+  )
   await ui.unmount()
-  expect((await body($))[0]).toBe('"Filters" is listed under this very process: nothing ended.')
   expect(kills()).toEqual([])
   expect(loads).toEqual([])
 })
 
 test('another project’s chat still open elsewhere is offered its command with a warning', CLOSED, async ($, on) => {
   const { world } = seeded($, on)
-  world.live = [...(world.live ?? []), { sessionId: AWAY, pid: 777, status: 'idle' }]
+  world.live = [...(world.live ?? []), { sessionId: AWAY, pid: 777, status: 'idle', kind: 'interactive' }]
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
@@ -449,7 +465,7 @@ test('a list that lags, naming another chat under this process, never ends it', 
   const { kills, loads, world } = seeded($, on, { pid: 100 })
   await $.session.start(START)
   // `claude agents` still names the chat this process held before under it, and not this one.
-  world.live = [{ sessionId: OPEN, pid: 100, status: 'idle' }]
+  world.live = [{ sessionId: OPEN, pid: 100, status: 'idle', kind: 'interactive' }]
   const ui = await allChats($)
   await ui.press({ key: `chat-${OPEN}` })
   await ui.press({ key: 'switch-yes' })
@@ -481,4 +497,60 @@ test('a number in /pulse --switch is one the list drew: above the prompt, the en
   await pulse($, '--all')
   await paneOn($, { bodyColumns: 160, placement: 'inline' })
   expect(await pulse($, '--switch 3')).toBe('No chat 3 in the list: /pulse --all shows them, numbered.')
+})
+
+test('a process that holds another chat too, or that claude agents gives no pid or kind for, is never ended', CLOSED, async ($, on) => {
+  const { clock, kills, loads, world } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  const filters = { sessionId: OPEN, pid: 4242, status: 'busy', kind: 'interactive' }
+  const cases: [typeof world.live, string][] = [
+    [[filters, { ...filters, sessionId: ENDED }], 'its process 4242 also holds 1 other chat, which ending it would end too'],
+    [[{ sessionId: OPEN, status: 'busy', kind: 'interactive' }], 'claude agents gives no process for it'],
+    [[{ sessionId: OPEN, pid: 4242, status: 'busy' }], 'claude agents does not say what kind of session it is'],
+  ]
+  for (const [rows, why] of cases) {
+    world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }, ...(rows ?? [])]
+    // What `claude agents` said stands 3 seconds.
+    await clock.advance(3_000)
+    await ui.press({ key: `chat-${OPEN}` })
+    expect((await body($, ui))[0]).toBe(`"Filters" is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.`)
+    await ui.press({ key: 'switch-no' })
+  }
+
+  // Asked while it held only itself, then shared as the yes goes: refused there too.
+  world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }, filters]
+  await clock.advance(3_000)
+  await ui.press({ key: `chat-${OPEN}` })
+  world.live = [...world.live, { ...filters, sessionId: AWAY }]
+  await ui.press({ key: 'switch-yes' })
+  expect((await body($, ui))[0]).toBe(
+    '"Filters" is open in another terminal, and its process 4242 also holds 1 other chat, which ending it would end too, so pulse does not end it: nothing switched.',
+  )
+  await ui.unmount()
+  expect(kills()).toEqual([])
+  expect(loads).toEqual([])
+})
+
+test('a chat claude agents lists with no pid is live: its record saying ended does not make it loadable', CLOSED, async ($, on) => {
+  const { loads, world } = seeded($, on)
+  world.live = [...(world.live ?? []), { sessionId: ENDED, status: 'idle' } as never]
+  await $.session.start(START)
+  const ui = await allChats($)
+  expect((await body($, ui)).find(line => line.includes('Old search'))).toMatch(/^\[\d: open\]/)
+  await ui.press({ key: `chat-${ENDED}` })
+  await ui.unmount()
+  expect(loads).toEqual([])
+})
+
+test('/pulse --switch <n> takes the chat that row was drawn for, though the list has moved since', CLOSED, async ($, on) => {
+  const { clock, loads, world } = seeded($, on)
+  await $.session.start(START)
+  await pulse($, '--all')
+  await paneOn($, { bodyColumns: 160 })
+  // Drawn: 3 is "Old search". Then "Filters" leaves the live list, and would be 3 were places worked out again.
+  world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }]
+  expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
+  await clock.settle()
+  expect(loads).toEqual([{ id: ENDED }])
 })

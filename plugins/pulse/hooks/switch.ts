@@ -28,7 +28,11 @@ export const resumeOf = (cwd: string | undefined, sessionId: string) => {
   return `cd '${cwd.replaceAll("'", "'\\''")}' && claude --resume ${sessionId}`
 }
 
-/** The chats `claude agents --json` printed, each with a session id and a pid; undefined when it printed no list. */
+/**
+ * The chats `claude agents --json` printed, each with a session id; undefined
+ * when it printed no list. A row with no usable pid is kept, with none: the
+ * chat is live whatever its pid.
+ */
 export const liveOf = (stdout: string): Live[] | undefined => {
   let raw: unknown
   try {
@@ -40,12 +44,12 @@ export const liveOf = (stdout: string): Live[] | undefined => {
 
   return raw.flatMap(row => {
     const { sessionId, pid, status, kind } = (row ?? {}) as Record<string, unknown>
-    if (typeof sessionId !== 'string' || sessionId === '' || !Number.isInteger(pid) || (pid as number) <= 1) return []
+    if (typeof sessionId !== 'string' || sessionId === '') return []
 
     return [
       {
         sessionId,
-        pid: pid as number,
+        ...(Number.isInteger(pid) && (pid as number) > 1 ? { pid: pid as number } : {}),
         status: typeof status === 'string' ? status : 'busy',
         ...(typeof kind === 'string' ? { kind } : {}),
       },
@@ -128,6 +132,25 @@ export const runningOf = ({
   if (parts.length <= 1) return parts.join('')
 
   return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}
+
+/**
+ * Why the process that holds a chat open elsewhere is not one pulse ends, in
+ * a phrase; undefined where it is. Only an interactive session (`kind` said,
+ * and `interactive`) with a pid of its own, holding no other chat, is ended:
+ * ending a process ends every conversation in it.
+ */
+export const unendableOf = (row: Live, rows: readonly Live[]) => {
+  if (row.pid === undefined) return 'claude agents gives no process for it'
+  if (row.kind !== 'interactive') {
+    return row.kind === undefined
+      ? 'claude agents does not say what kind of session it is'
+      : `it runs as a ${row.kind} session (process ${row.pid})`
+  }
+  const others = rows.filter(one => one.pid === row.pid && one.sessionId !== row.sessionId).length
+  if (others > 0) return `its process ${row.pid} also holds ${counted(others, 'other chat')}, which ending it would end too`
+
+  return undefined
 }
 
 /** A chat's name for a sentence: its title, else its product. */

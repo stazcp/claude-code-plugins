@@ -30,7 +30,7 @@ import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, r
 import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
-import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf } from './switch'
+import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, unendableOf } from './switch'
 import type { Pick } from './switch'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
@@ -1520,22 +1520,6 @@ const picksNow = async ($: EngineInterface) => {
   })
 }
 
-/** Every chat as the all-chats view last numbered them, nothing read afresh; undefined before it has. */
-const picksHeld = async ($: EngineInterface) => {
-  const [listed, open, held, sessionId] = await Promise.all([read($, chats), read($, live), read($, kept), $.session.id()])
-  if (listed === null) return undefined
-  const own = held?.sessionId === sessionId ? held : undefined
-  const project = folderOf(own?.transcriptPath)
-
-  return picksOf(listed.rows, {
-    self: sessionId,
-    now: listed.at,
-    ...(project === undefined ? {} : { project }),
-    ...(own === undefined ? {} : { cwd: own.cwd }),
-    live: open,
-  })
-}
-
 /** Waits, looking every `GONE_POLL_MS`, until `isDone` says so; false if `GONE_MS` passes first. */
 const until = async ($: EngineInterface, isDone: () => Promise<boolean>) => {
   const start = await $.clock.now()
@@ -1610,13 +1594,11 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
 
     return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.${close}`, ...(command === undefined ? {} : { command }) }
   }
-  if (pick.where === 'open' && pick.live?.kind !== undefined && pick.live.kind !== 'interactive') {
-    return {
-      kind: 'note',
-      text: `${name} runs as a ${pick.live.kind} session (process ${pick.live.pid}), which pulse does not end: stop it with claude agents, then switch.`,
-    }
+  const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await read($, live))?.rows ?? []) : undefined
+  if (why !== undefined) {
+    return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.` }
   }
-  if (pick.where === 'open' && pick.live !== undefined) {
+  if (pick.where === 'open' && pick.live?.pid !== undefined) {
     const { pid, status } = pick.live
     const { agentsOut, shells, workflows } = pick.chat
     const there = runningOf({ agents: agentsOut, shells: shells ?? 0, workflows: workflows ?? 0 })
@@ -1651,7 +1633,7 @@ const noteOf = async ($: EngineInterface, from: string, text: string, command?: 
 const newChat = ($: EngineInterface) => $.session.load({}).catch(() => $.session.load({ messages: [] }))
 
 // The numbers the all-chats view last drew a row for, in which chat.
-let drawnRows: { sessionId: string; places: Set<number> } | undefined
+let drawnRows: { sessionId: string; places: Map<number, string> } | undefined
 
 // True while this process carries a switch out: a second press finds it taken.
 let isGoing = false
@@ -1719,6 +1701,8 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
       const open = await liveNow($, 0)
       if (open.rows === null) return await say(`Can't tell whether ${name} is open elsewhere (claude agents did not answer): nothing switched.`)
       row = open.rows.find(one => one.sessionId === target)
+      const why = row === undefined ? undefined : unendableOf(row, open.rows)
+      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: nothing switched.`)
       if (row !== undefined && row.pid !== plan.pid) {
         const not = plan.pid === undefined ? '' : `, not ${plan.pid}`
 
@@ -1730,9 +1714,6 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
       if (row !== undefined && own.includes(row.pid)) return await say(`${name} is listed under this very process: nothing ended.`)
       // Not knowing which process is this one, none is ended.
       if (row !== undefined && mine === undefined) return await say(`Can't tell which process is this one: nothing ended. Close ${name} there, then switch.`)
-      if (row !== undefined && row.kind !== undefined && row.kind !== 'interactive') {
-        return await say(`${name} runs as a ${row.kind} session, which pulse does not end: nothing switched.`)
-      }
       // That the process can be told at all, before this chat's turn is stopped for it.
       if (row !== undefined) {
         const reach = await $.process.run(['kill', '-0', String(row.pid)]).catch(() => undefined)
@@ -1760,6 +1741,8 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
       if (now.rows === null) return await say(`Can't tell whether ${name} is still open (claude agents did not answer): nothing ended.`)
       if (still !== undefined && still.pid !== row.pid) return await say(`${name} is open in process ${still.pid} now, not ${row.pid}: nothing ended. Pick it again.`)
       if (still !== undefined && still.pid === (await ownPidOf($))) return await say(`${name} is listed under this very process: nothing ended.`)
+      const why = still === undefined || now.rows === null ? undefined : unendableOf(still, now.rows)
+      if (why !== undefined) return await say(`${name} is open in another terminal, and ${why}, so pulse does not end it: nothing ended.`)
       if (still === undefined) row = undefined
     }
     if (row !== undefined) {
@@ -2364,13 +2347,26 @@ const hidePane = async ($: EngineInterface) => {
  */
 const switchTo = async ($: EngineInterface, said: string) => {
   // A number is the one the person read: the list as last drawn, not one read afresh, where places may have moved.
-  const isNumber = /^\s*\d+\s*$/.test(said)
-  const [held, sessionId] = await Promise.all([picksHeld($), $.session.id()])
-  const picks = isNumber ? held : await picksNow($)
+  const sessionId = await $.session.id()
+  const text = said.trim()
+  const isNumber = /^\d+$/.test(text)
   const rows = drawnRows?.sessionId === sessionId ? drawnRows.places : undefined
-  if (picks === undefined || (isNumber && rows === undefined)) return 'No list to pick from yet: /pulse --all shows the chats, numbered.'
-  // Only a chat the list drew a row for: a number under `+N more`, or above the prompt, was never on screen.
-  const found = pickBy(isNumber ? picks.filter(pick => rows?.has(pick.place) === true) : picks, said)
+  // The chat that number's row was drawn for, as drawn: never a place worked out again, where rows may have moved.
+  const drawn = isNumber ? rows?.get(Number(text)) : undefined
+  if (isNumber && drawn === undefined && rows === undefined && text.length < 4) {
+    return 'No list to pick from yet: /pulse --all shows the chats, numbered.'
+  }
+  const picks = await picksNow($)
+  // A number no row was drawn for (under `+N more`, or above the prompt) picks no place: it may only be the start of an id.
+  const starts = picks.filter(pick => text.length >= 4 && pick.chat.sessionId.startsWith(text))
+  const found =
+    drawn !== undefined
+      ? picks.find(pick => pick.chat.sessionId === drawn)
+      : isNumber
+        ? starts.length === 1
+          ? starts[0]
+          : undefined
+        : pickBy(picks, text)
   if (found === undefined) return `No chat ${said.trim()} in the list: /pulse --all shows them, numbered.`
 
   return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true }), found.chat.sessionId)
@@ -3090,7 +3086,7 @@ export const register: Register = (on, options) => {
           live: open,
         })
       : []
-    if (isAll) drawnRows = { sessionId, places: new Set(rowsShown(picks, isShort).shown.map(pick => pick.place)) }
+    if (isAll) drawnRows = { sessionId, places: new Map(rowsShown(picks, isShort).shown.map(pick => [pick.place, pick.chat.sessionId])) }
     const lines: Line[] =
       held === null
         ? [{ spans: [{ text: NO_RECORD, isDim: true }], isWrapped: true }]

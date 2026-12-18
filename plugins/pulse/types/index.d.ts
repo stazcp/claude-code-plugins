@@ -286,7 +286,8 @@ export type Chat = {
 }
 
 /** One chat open in a process, as `claude agents --json` prints it. */
-export type Live = { sessionId: string; pid: number; status: string; kind?: string }
+/** `pid` absent where `claude agents` gave none usable: the chat is live all the same, with no process to end. */
+export type Live = { sessionId: string; pid?: number; status: string; kind?: string }
 
 /** Every chat open in a process, and when that was asked; `rows` null when `claude agents` could not say. */
 export type LiveChats = { at: number; rows: Live[] | null }
