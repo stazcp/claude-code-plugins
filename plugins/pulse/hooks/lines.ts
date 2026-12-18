@@ -85,6 +85,9 @@ const ALL_SHORT = 9
 // The same for the refresh control, as `r: refresh` and as `r: ↻`.
 const REFRESH = 12
 const REFRESH_SHORT = 6
+// The handoff control, `h: handoff` and `h: ↪`, the gap before it counted.
+const HANDOFF = 12
+const HANDOFF_SHORT = 6
 const HEAD_LEAST = 8
 // The longest an agent's type and a worktree's folder are in their tables,
 // and the most lines the summary takes.
@@ -610,14 +613,15 @@ const stripOf = (segments: readonly Span[][], width: number): Line[] => {
 export type Control = 'full' | 'short' | 'none'
 
 /** How the band draws its head: what is left of it, the trail, and the controls as it has room for. */
-export type Band = { spans: Span[]; trail: Span[]; control: Control; all: Control; refresh: Control }
+export type Band = { spans: Span[]; trail: Span[]; control: Control; all: Control; refresh: Control; handoff: Control }
 
 /**
  * The head line laid out across a band `room` cells wide, a cell of padding
  * each side. The pane's control is `m: minimize` where the head fits beside
  * it, else the short `m: −`; with `hasAll`, the all-chats control beside it,
  * `a: all chats` or `a: all`, follows suit, and with `hasRefresh` the
- * refresh control, `r: refresh` or `r: ↻`. The trail is kept whole, save
+ * refresh control, `r: refresh` or `r: ↻`, and with `hasHandoff` the
+ * handoff control, `h: handoff` or `h: ↪`. The trail is kept whole, save
  * that with the controls short and under `HEAD_LEAST` cells left for the
  * head it gives way to its short form. The head is cut to what is left. A
  * pane narrower than `ROOMY` draws no control.
@@ -628,20 +632,22 @@ export const bandOf = (
   hasControl: boolean,
   hasAll = false,
   hasRefresh = false,
+  hasHandoff = false,
 ): Band => {
   const inner = room - 2
   const trailedOf = (shown: readonly Span[]) => (shown.length === 0 ? 0 : sized(GAP) + spanned(shown))
   const trailed = trailedOf(trail)
-  const full = CONTROL + (hasAll ? ALL : 0) + (hasRefresh ? REFRESH : 0)
-  const short = CONTROL_SHORT + (hasAll ? ALL_SHORT : 0) + (hasRefresh ? REFRESH_SHORT : 0)
+  const full = CONTROL + (hasAll ? ALL : 0) + (hasRefresh ? REFRESH : 0) + (hasHandoff ? HANDOFF : 0)
+  const short = CONTROL_SHORT + (hasAll ? ALL_SHORT : 0) + (hasRefresh ? REFRESH_SHORT : 0) + (hasHandoff ? HANDOFF_SHORT : 0)
   const control: Control = !hasControl ? 'none' : spanned(spans) + trailed + full <= inner ? 'full' : 'short'
   const all: Control = hasControl && hasAll ? control : 'none'
   const refresh: Control = hasControl && hasRefresh ? control : 'none'
-  const isTight = (hasAll || hasRefresh) && control === 'short' && inner - trailed - short < HEAD_LEAST
+  const handoff: Control = hasControl && hasHandoff ? control : 'none'
+  const isTight = (hasAll || hasRefresh || hasHandoff) && control === 'short' && inner - trailed - short < HEAD_LEAST
   const shown = isTight && trailShort !== undefined ? trailShort : trail
   const taken = trailedOf(shown) + (control === 'full' ? full : control === 'short' ? short : 0)
 
-  return { spans: fit(spans, Math.max(0, inner - taken)), trail: shown, control, all, refresh }
+  return { spans: fit(spans, Math.max(0, inner - taken)), trail: shown, control, all, refresh, handoff }
 }
 
 /** How the pane is to draw the board. */

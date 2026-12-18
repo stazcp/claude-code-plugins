@@ -34,7 +34,7 @@ test('the record, the row and the pane carry the context fill and the cost', CLO
   expect(await rowOn($)).toMatch(/ {2}ctx 42% {2}~\$1\.87$/)
   // The pane has them at the right of its head band, the fill as a meter
   // wherever the pane has one, and not in the strip under it.
-  for (const bodyColumns of [100, 60, 30]) {
+  for (const bodyColumns of [100, 70, 30]) {
     const { lines } = await paneOn($, { bodyColumns })
     expect(lines[0]).toMatch(/ {2}ctx ▰▰▰▱▱▱▱▱ 42% · ~\$1\.87$/)
     expect(lines.slice(1).join('\n')).not.toMatch(/ctx|~\$/)
@@ -49,11 +49,11 @@ test("short of room, the band's control shortens to `m: −`, and `m: +` minimiz
 
   const control = async (bodyColumns: number) => (await paneOn($, { bodyColumns })).control
   await command($)
-  expect(await control(100)).toBe('minimize')
+  expect(await control(120)).toBe('minimize')
   expect(await control(50)).toBe('−')
   expect(await control(30)).toBeUndefined()
   await command($)
-  expect(await control(100)).toBe('expand')
+  expect(await control(120)).toBe('expand')
   expect(await control(50)).toBe('+')
 })
 

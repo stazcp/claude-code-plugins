@@ -14,7 +14,8 @@ Where your work stands, at a glance. Two parts in one plugin:
 - **The cockpit.** A mod that shows where a chat stands without asking the
   model: a row above the prompt that is always current, a pane that opens on
   its own (the board, its question's answers to press, the agents out, the
-  worktrees in use, every chat, to switch this terminal to), and one record per chat on disk for a
+  worktrees in use, every chat, to switch this terminal to, and a handoff
+  to a new chat with one key), and one record per chat on disk for a
   tool outside the conversation.
 
 ```
@@ -26,7 +27,7 @@ older than 2.1.332, where it stays off, or managed settings that keep a user
 plugin's hooks from running), `/pulse` prints the board in the chat, as it
 always has. A pane flag then reaches the skill, which says in one line that
 the pane is not running: `--open` and `--all` print the board under that
-line, `--hide`, `--min`, `--switch`, `--tab`, `--copy` and `--new` print the line alone, and
+line, `--hide`, `--min`, `--switch`, `--tab`, `--copy`, `--new` and `--handoff` print the line alone, and
 `--answer` is taken as your answer to the board's question.
 
 ## Commands
@@ -43,11 +44,13 @@ line, `--hide`, `--min`, `--switch`, `--tab`, `--copy` and `--new` print the lin
 | `/pulse --tab <n or id>` | Open another project's chat in a new tab of this terminal (cmux), resumed in its own folder; asks first where it would end something |
 | `/pulse --copy <n or id>` | Copy another project's chat's resume command (`cd '<folder>' && claude --resume <id>`) to the clipboard, where the pane shows one for it; nothing is switched, opened or ended |
 | `/pulse --new` | Start a new chat in this terminal; asks first while this one has work running |
+| `/pulse --handoff` | Hand off: the model writes this chat's note, then a new chat starts here with a starter prompt that points to it; asks first while this one has work running |
 | `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
 | `/cockpit`, `/pulse-live` | The pane's old names, kept for one release: show, then minimize, then hide; `/cockpit answer <n>` |
 
 The cockpit answers the pane's flags itself, before the skill runs: they act
-at once, cost no model turn, and never print a board. `/pulse` can't be the
+at once, cost no model turn, and never print a board. `--handoff` is the one
+that costs a turn: the one that writes the note. `/pulse` can't be the
 mod's own command, since the skill holds that name, so the mod hooks the
 skill's run: a line that is exactly one flag (with its answer, for
 `--answer`) is the pane's, and everything else after `/pulse` goes to the
@@ -130,7 +133,7 @@ transcript, where there is room, it is the whole board,
 with what the chat has going on around it:
 
 ```
- ◆ lumen  Search rework        ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  a: all  m: −
+ ◆ lumen  Search rework  ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  h: ↪  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 Reworking search: the parser is in review and the locale fix waits on you.
 ─ Agents ─────────────────────────────────────────────────────── ▶2 ◆1 ✔4 ─
@@ -236,7 +239,7 @@ running one) and the two after it, with a count of the rest. That keeps it
 to about a dozen lines:
 
 ```
- ◆ lumen  Search rework        ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  a: all  m: −
+ ◆ lumen  Search rework  ctx ▰▰▰▱▱▱▱▱ 42% · ~$1.87  r: ↻  h: ↪  a: all  m: −
 feat/search │ 2 changed │ 2 ahead │ #12 ✔2/3
 ◆ Search   needs you  #12
 · Filters  queued     #13
@@ -397,8 +400,49 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   so a veto then leaves that chat closed and not here: the pane says so and
   offers its resume command to copy.
 
+### Handing off
+
+`h` (the band's `h: handoff`, `h: ↪` where room is short, in this chat's
+board and the all-chats view alike), or `/pulse --handoff`, ends this chat
+with a note and carries on in a new one here:
+
+1. Pulse runs the skill as `/pulse --handoff-note`, whose turn writes this
+   chat's note in a fixed shape: `# Handoff: <task>`, then `## Done`,
+   `## Open`, `## Decisions`, `## State` (the ledgers, state files,
+   worktrees and branches the work uses, by absolute path) and `## Next`
+   (the one step to take first). The reply is the note alone, so you read
+   it in the chat as it is saved.
+2. When that turn ends with an answer, pulse saves the note to
+   `~/.claude/pulse/handoff/<chat id>.md` (written beside it, then moved
+   into place, as the events file is), reads it back, and only then starts
+   a new chat here, as `+` does (`{ messages: [] }`, a clear).
+3. It puts the starter prompt in the new chat's prompt box, for you to
+   send with Enter: `Continue from <note path>` by default. Where the box
+   takes nothing, pulse copies it instead (the same copy as `c`, `pbcopy`
+   behind it) and says `starter copied — paste to continue`. Pulse could
+   send the starter itself, but your press went on the note's turn, so it
+   leaves the sending to you.
+
+Set your own starter with **Starter prompt after a handoff** (the
+`handoffPrompt` option) in `/config`: `{note}` stands for the note's path,
+and a starter with no `{note}` gets the path after it, so a command of your
+own in front, `/mycommand Continue from {note}`, runs as you send it.
+
+- **Asks first while work runs**, as leaving a chat does: with a turn,
+  subagents, background shells or workflow runs going, it names them and
+  waits for `y` (or the command again); a yes stops the turn first.
+- **Never a new chat without a note.** A turn that ends any other way (you
+  stop it, an error), an answer with no `# Handoff` heading or no `## Next`
+  step, or a note the disk does not take leaves you in this chat, and the
+  pane and a toast say why. So does more work starting here while the note
+  was written (another subagent, say), or a hook that vetoes the load; the
+  note then stays where it was saved, for `/pulse --handoff` again.
+- One handoff at a time: `h` again while a note is written says so.
+- The note is one file per chat, replaced by the chat's next handoff, and
+  is never written in a hosted session.
+
 Narrow panes keep working down to 40 columns: lines are cut at the edge, the
-band's controls shorten to `r: ↻`, `a: all` (`a: back` in this view) and `m: −`,
+band's controls shorten to `r: ↻`, `h: ↪`, `a: all` (`a: back` in this view) and `m: −`,
 and the meter gives way to
 the figure before the controls do.
 

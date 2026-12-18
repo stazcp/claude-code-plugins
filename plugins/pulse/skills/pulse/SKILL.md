@@ -219,20 +219,79 @@ asked for or printed on your own:
 
 `/pulse --open`, `--min` (or `--minimize`), `--hide`, `--all`,
 `--answer <number or answer>`, `--switch <number or chat id>`,
-`--tab <number or chat id>`, `--copy <number or chat id>` and `--new`
-work the pane, and the pane answers them itself, before you ever see them.
-If one reaches you, the pane is not running in this session (managed settings can keep its hooks off, or this
+`--tab <number or chat id>`, `--copy <number or chat id>`, `--new` and
+`--handoff` work the pane, and the pane answers them itself, before you ever
+see them. If one reaches you, the pane is not running in this session (managed settings can keep its hooks off, or this
 Claude Code is older than the pane needs). Then:
 
 - `--open` or `--all`: one line, `The pulse pane is not running in this
   session.`, then the whole board as usual.
-- `--hide`, `--min`, `--minimize`, `--switch`, `--tab`, `--copy` or
-  `--new`: that one line alone. Never switch, start or open a chat, or
-  copy a command, another way.
+- `--hide`, `--min`, `--minimize`, `--switch`, `--tab`, `--copy`, `--new`
+  or `--handoff`: that one line alone. Never switch, start or open a chat,
+  copy a command, or write a handoff note, another way.
 - `--answer`: take what follows it as the user's own answer to the board's
   question, and go on as for any answer of theirs.
 
 Never try to open the pane another way.
+
+## The handoff note
+
+`/pulse --handoff-note` comes from the pane's handoff (`h`, or `/pulse
+--handoff`): write this chat's handoff note, for a new chat to start from.
+Pulse saves your reply as the note and starts that chat itself. So:
+
+- **Reply with the note and nothing else.** No line before it, none after
+  it, no code fence, no board, no word that you are handing off. The reply
+  starts with `# Handoff:`.
+- **Write no file.** Pulse saves the note; never write it with a tool,
+  never say where it goes.
+- **Read before you write.** Take the facts from what this chat already
+  knows, and read what you are unsure of, as for the board (below): any run
+  ledger or state file, `git status`, `gh pr view`. Never a guess.
+
+The shape, fenced here only to set it apart (yours has no fence):
+
+```markdown
+# Handoff: Checkout rework
+
+## Done
+- CSV export: [#81](https://github.com/acme/shop/pull/81) raised, 212 tests passing
+- Export settings merged: [#80](https://github.com/acme/shop/pull/80)
+
+## Open
+- CSV export: dates show in the wrong timezone
+- PDF export and email delivery not started
+
+## Decisions
+- Dates convert to the account's timezone, not UTC: the user's call
+
+## State
+- /work/shop/.git/run-ledger.json: the run ledger, review pass 2 of 3
+- /work/shop-csv: the worktree, branch feat/csv-export
+
+## Next
+Fix the timezone in the CSV export, then rerun the review on #81.
+```
+
+- **These five sections, in this order, under these headings**: what is
+  done and verified, with its evidence; what is open (unfinished, failing,
+  waiting); the decisions taken in this chat, each with its reason in a few
+  words; the state: each ledger, state file, plan or spec, worktree and
+  branch the work uses, by its absolute path, with what it holds; and the
+  one step to take next, as an instruction a new chat can follow. A section
+  with nothing in it says `- none`; `## Next` never does. Pulse takes no
+  note without a `## Next` step, and the chat then stays as it is.
+- **Only paths you saw.** Each path in State is one this chat read, wrote
+  or listed, written out whole from `/`, never `~` or a relative path.
+- **The new chat has only this note.** Every PR, issue or run is a link,
+  every name spelled out; nothing that needs this chat to make sense.
+- **Never a secret.** No token, key, password, cookie, private key or
+  credential, nor an environment value that may be one, even where this
+  chat has seen it: name the file or setting that holds it instead.
+- **Short.** About 40 lines at most; one line per fact.
+
+`--handoff` with no `-note` reaching you is the pane not running: one line,
+as under The pane's flags, and no note.
 
 ## Where the state comes from
 

@@ -316,6 +316,22 @@ export type Switching = {
   canTab?: true
   /** True for a moment once its command is on the clipboard: the copy key reads `copied`. */
   isCopied?: true
+  /** True where the question or note is a handoff's: a new chat here, after this chat's note. */
+  isHandoff?: true
+}
+
+/**
+ * A handoff under way: the chat whose note the model is writing, when it was
+ * asked for, the turn that writes it once that turn starts, and what was
+ * running here when the person said to leave it (none, unless they were asked).
+ */
+export type Handoff = {
+  sessionId: string
+  at: number
+  turnId?: string
+  agents: number
+  shells: number
+  workflows: number
 }
 
 /**
@@ -403,6 +419,8 @@ declare module 'claude-code' {
       live: Shaped<LiveChats | null>
       /** The chat switcher's question, switch under way, or note. */
       switching: Shaped<Switching | null>
+      /** The handoff under way: its note asked for, and the turn writing it. */
+      handoff: Shaped<Handoff | null>
     }
   }
 }
