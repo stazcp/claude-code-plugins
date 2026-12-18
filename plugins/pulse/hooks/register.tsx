@@ -2094,6 +2094,18 @@ const handoffNow = async ($: EngineInterface) => {
   return now - held.at < ASKED_MS ? held : undefined
 }
 
+/** This chat's workflow runs running now, by id. */
+const runsOutNow = async ($: EngineInterface, sessionId: string) => {
+  const flows = await read($, runs)
+
+  return flows?.sessionId === sessionId
+    ? flows.rows.filter(run => run.status === 'running').map(run => run.runId ?? run.taskId ?? run.toolUseId ?? '')
+    : []
+}
+
+/** Whether `now` holds one that `was` did not: more of them, or one by an id `was` lacks (one ending as another starts). */
+const isMoreOf = (now: readonly string[], was: readonly string[]) => now.length > was.length || now.some(id => !was.includes(id))
+
 /** The agents out in this chat now, by id. */
 const agentsOutNow = async ($: EngineInterface) =>
   (await $.agent.list().catch(() => [] as AgentInfo[]))
@@ -2138,9 +2150,9 @@ const handingOff = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' 
     }
     if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: no handoff.')
     // What runs here as the note is asked for: the new chat starts only while no more does.
-    const [{ shells, workflows }, agentIds] = await Promise.all([hereNow($, from), agentsOutNow($)])
+    const [agentIds, runIds] = await Promise.all([agentsOutNow($), runsOutNow($, from)])
     const at = await $.clock.now()
-    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells, workflows }))
+    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells: shellsOf(from), runIds }))
     // Not waited for: it resolves as the skill's turn goes, which this switch does not hold.
     void $.command.run({ command: SKILL_COMMAND, args: HANDOFF_ARGS }).catch(async () => {
       await update($, handoff, was => (was?.sessionId === from && was.at === at ? null : was))
@@ -2177,7 +2189,9 @@ const saveNote = async ($: EngineInterface, path: string, note: string) => {
  */
 const handedOff = async ($: EngineInterface, was: Handoff, reason: string, answer: string) => {
   const tell = async (text: string) => {
-    await noteOf($, was.sessionId, text)
+    // Never over a switch the person started since: the toast alone says it.
+    const now = await read($, switching)
+    if (now === null || now.isHandoff === true || now.step === 'note') await noteOf($, was.sessionId, text)
     $.ui.toast(text.replaceAll('\n', ' '))
   }
   await handingOver($, was, reason, answer, tell).catch((error: unknown) =>
@@ -2205,11 +2219,11 @@ const handingOver = async (
   if (saved.trim() === '') return tell(`Could not save the handoff note to ${path}: still here.`)
   const kept = `The note is at ${path}.`
   if (await isWaiting($)) return tell(`Something here waits on you (a prompt or a dialog): still here. ${kept}`)
-  const [here, agentIds] = await Promise.all([hereNow($, from), agentsOutNow($)])
+  const [here, agentIds, runIds] = await Promise.all([hereNow($, from), agentsOutNow($), runsOutNow($, from)])
   if (here.isTurn) return tell(`A turn started here: still here. ${kept}`)
-  // An agent out now that was not out when the person said to leave (one ending as another starts included).
-  const isNewAgent = agentIds.length > was.agentIds.length || agentIds.some(id => !was.agentIds.includes(id))
-  if (isNewAgent || here.shells > was.shells || here.workflows > was.workflows) {
+  // Work out now that was not out when the person said to leave: agents and workflow runs by id
+  // (one ending as another starts included), background shells by count, as the session names none.
+  if (isMoreOf(agentIds, was.agentIds) || isMoreOf(runIds, was.runIds) || here.shells > was.shells) {
     return tell(`${runningOf({ ...here, isTurn: false })} running here now: still here. ${kept} /pulse --handoff asks again.`)
   }
   if ((await $.session.id()) !== from) return
