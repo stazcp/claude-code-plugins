@@ -1585,16 +1585,16 @@ const planOf = async ($: EngineInterface, target: string | undefined): Promise<P
       : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_} To resume it, run this in a terminal of its own:`, command }
   }
   if (pick.where === 'unknown') {
-    const asked_ = await read($, live)
+    const asked_ = await liveNow($)
     const why =
-      asked_ === null || asked_.rows === null
+      asked_.rows === null
         ? 'claude agents did not answer'
         : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
     const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
 
     return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.${close}`, ...(command === undefined ? {} : { command }) }
   }
-  const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await read($, live))?.rows ?? []) : undefined
+  const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await liveNow($)).rows ?? []) : undefined
   if (why !== undefined) {
     return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.` }
   }
@@ -1684,10 +1684,16 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
   const name = plan.target === undefined ? 'a new chat' : `"${chatName(plan.target.chat)}"`
   const command = plan.target === undefined ? undefined : resumeOf(plan.target.chat.cwd, plan.target.chat.sessionId)
   const say = (text: string, offered?: string) => noteOf($, from, text, offered)
-  // Once the other process is ended, a switch that stops short says how to finish it.
+  // Once the other process is ended, a switch that stops short says how to finish it:
+  // here once what stopped it has passed, or in a terminal of its own (a hook's veto may stand).
   let ended_ = false
   const short = (text: string) =>
-    say(ended_ ? `${text} Its other terminal was ended: pick it again to load it here.` : text)
+    ended_
+      ? say(
+          `${text} Its other terminal was already ended: pick it again here${command === undefined ? '' : ', or run this in a terminal of its own'}${command === undefined ? '.' : ':'}`,
+          command,
+        )
+      : say(text)
   await update($, switching, () => ({
     from,
     step: 'going' as const,
@@ -1773,6 +1779,11 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
     }
     if ((await read($, isWorking)) || (await isWaiting($))) return await short('A turn or a prompt is up here: nothing loaded.')
     if ((await $.session.id()) !== from) return await short('This chat changed meanwhile: nothing loaded.')
+    // A chat planned as ended is still ended: a headless run (which `claude agents` does not list) may have taken it up since.
+    if (target !== undefined && !ended_ && plan.target?.where === 'ended') {
+      const fresh = (await picksNow($)).find(pick => pick.chat.sessionId === target)
+      if (fresh?.where !== 'ended') return await say(`${name} no longer reads as ended: nothing loaded.`)
+    }
     const loaded = target === undefined ? await newChat($) : await $.session.load({ id: target })
     if (loaded.skip !== undefined) return await short(`Not switched: ${loaded.skip}.`)
     await update($, switching, () => null)
@@ -2368,6 +2379,14 @@ const switchTo = async ($: EngineInterface, said: string) => {
           : undefined
         : pickBy(picks, text)
   if (found === undefined) return `No chat ${said.trim()} in the list: /pulse --all shows them, numbered.`
+  // A number again while a question is up is its yes only where that row is still the chat asked about.
+  const was = await read($, switching)
+  const isUp = was?.from === sessionId && was.step === 'asked' && was.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
+  if (isNumber && isUp && was?.target !== found.chat.sessionId) {
+    const answer = was?.target === undefined ? '/pulse --new' : `/pulse --switch ${was.target}`
+
+    return `The list has moved: row ${text} is now "${chatName(found.chat)}", not the chat the question on screen is about. To answer it, run ${answer} or press y in the pane; n leaves it.`
+  }
 
   return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true }), found.chat.sessionId)
 }

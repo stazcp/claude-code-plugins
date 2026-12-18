@@ -425,7 +425,12 @@ test('nothing is ended while something here waits on the person, and a switch st
   await ui.press({ key: 'switch-yes' })
   expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
   expect(loads).toEqual([{ id: OPEN }])
-  expect((await body($, ui))[0]).toBe(`Not switched: ${LOADED}. Its other terminal was ended: pick it again to load it here.`)
+  // A veto after the kill leaves the chat closed and not here: its command is offered.
+  expect((await body($, ui)).slice(0, 3)).toEqual([
+    `Not switched: ${LOADED}. Its other terminal was already ended: pick it again here, or run this in a terminal of its own:`,
+    `cd '${CWD}' && claude --resume ${OPEN}`,
+    '[c: copy]  [n: ok]',
+  ])
   await ui.unmount()
 })
 
@@ -553,4 +558,36 @@ test('/pulse --switch <n> takes the chat that row was drawn for, though the list
   expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
   await clock.settle()
   expect(loads).toEqual([{ id: ENDED }])
+})
+
+test('a chat planned as ended that a headless run takes up before the load is not loaded', CLOSED, async ($, on) => {
+  const { clock, loads, writes } = seeded($, on)
+  await $.session.start(START)
+  await pulse($, '--all')
+  await paneOn($, { bodyColumns: 160 })
+  expect(await pulse($, '--switch 3')).toBe('Switching to "Old search"…')
+  // Before the load: `claude -p --resume` rewrites its record as live, and `claude agents` does not list it.
+  writes.set(fileOf(ENDED), recordOf(ENDED, { name: 'Old search', updatedAt: ago(0) }))
+  await clock.settle()
+  expect(loads).toEqual([])
+  expect((await body($))[0]).toBe('"Old search" no longer reads as ended: nothing loaded.')
+})
+
+test('a number again while a question is up is its yes only where that row is still the chat asked about', CLOSED, async ($, on) => {
+  const { clock, kills, world, writes } = seeded($, on)
+  await $.session.start(START)
+  await pulse($, '--all')
+  await paneOn($, { bodyColumns: 160 })
+  expect(await pulse($, '--switch 2')).toMatch(/^"Filters" is open in another terminal/)
+  // The list moves: "Filters" ends, last active before "Old search", and row 2 is drawn for that one now.
+  world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }]
+  const long = ago(10 * MINUTE)
+  writes.set(
+    fileOf(OPEN),
+    recordOf(OPEN, { name: 'Filters', updatedAt: long, auto: { turn: 'idle', agentsOut: 0, shells: 0, lastTurnAt: long, endedAt: long } }),
+  )
+  await clock.advance(3_000)
+  await paneOn($, { bodyColumns: 160 })
+  expect(await pulse($, '--switch 2')).toMatch(/^The list has moved: row 2 is now "Old search", not the chat the question on screen is about\./)
+  expect(kills()).toEqual([])
 })

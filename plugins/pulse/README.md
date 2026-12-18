@@ -281,8 +281,9 @@ back:
 It reads the records in `~/.claude/pulse/sessions/`: every chat active in
 the last 7 days. Each row starts with a button that says where the chat
 runs: `here` (this terminal), `open` (another process holds it, as
-`claude agents --json` lists it), `ended`, or `?` while `claude agents` can't
-say. A live chat then says whether it is `busy` (here: a turn, an agent, a
+`claude agents --json` lists it), `ended`, or `?` where that is not known
+(`claude agents` can't say, or doesn't list a chat whose record never said it
+ended). A live chat then says whether it is `busy` (here: a turn, an agent, a
 background shell or a workflow run going; elsewhere: what `claude agents`
 says) or `idle`. The live chats come first, sorted as recon sorts them (the
 chats that need you first, then the latest active, then by id), then the
@@ -351,7 +352,10 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   switch from a command starts once the command has answered.
 - After a switch the pane shows the chat now here, and its record is
   written at once. A hook of another plugin can veto the switch; the pane
-  says so.
+  says so. The other process is ended before the load is tried (a chat is
+  never loaded while it is live, and Claude Code has no dry run of a load),
+  so a veto then leaves that chat closed and not here: the pane says so and
+  offers its resume command to copy.
 
 Narrow panes keep working down to 40 columns: lines are cut at the edge, the
 band's controls shorten to `r: ↻`, `a: all` (`a: back` in this view) and `m: −`,

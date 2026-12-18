@@ -182,7 +182,7 @@ export type World = {
   /** How long each next `git status` in an agent's worktree takes, in turn: what it says is what the tree held as it was asked. */
   treeMs?: number[]
   /** What `claude agents --json` lists: the chats open in a process; absent where it cannot run. */
-  live?: { sessionId: string; pid: number; status: string; kind?: string; cwd?: string }[]
+  live?: { sessionId: string; pid?: number; status: string; kind?: string; cwd?: string }[]
   /** This process's pid, as a shell it starts says its parent is; 100 when absent. */
   pid?: number
   /** True to have `kill <pid>` refused, as a sandbox would. */
