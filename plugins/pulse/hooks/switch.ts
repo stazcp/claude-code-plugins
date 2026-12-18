@@ -28,6 +28,18 @@ export const resumeOf = (cwd: string | undefined, sessionId: string) => {
   return `cd '${cwd.replaceAll("'", "'\\''")}' && claude --resume ${sessionId}`
 }
 
+// A resume command pulse puts on the clipboard: exactly `resumeOf`'s shape,
+// with a folder that holds no quote, backslash or control character.
+// eslint-disable-next-line no-control-regex
+const COPYABLE = /^cd '\/[^'"\\\u0000-\u001f\u007f]*' && claude --resume [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Whether a command shown to copy may go on the clipboard: one `resumeOf`
+ * made, for a UUID-shaped id and a folder with no backslash, quote or
+ * control character. Any other is shown to select by hand.
+ */
+export const isCopyable = (command: string | undefined): command is string => command !== undefined && COPYABLE.test(command)
+
 /**
  * The chats `claude agents --json` printed, each with a session id; undefined
  * when it printed no list. A row with no usable pid is kept, with none: the

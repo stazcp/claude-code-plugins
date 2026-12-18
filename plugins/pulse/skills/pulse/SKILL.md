@@ -219,15 +219,16 @@ asked for or printed on your own:
 
 `/pulse --open`, `--min` (or `--minimize`), `--hide`, `--all`,
 `--answer <number or answer>`, `--switch <number or chat id>`,
-`--tab <number or chat id>` and `--new`
+`--tab <number or chat id>`, `--copy <number or chat id>` and `--new`
 work the pane, and the pane answers them itself, before you ever see them.
 If one reaches you, the pane is not running in this session (managed settings can keep its hooks off, or this
 Claude Code is older than the pane needs). Then:
 
 - `--open` or `--all`: one line, `The pulse pane is not running in this
   session.`, then the whole board as usual.
-- `--hide`, `--min`, `--minimize`, `--switch`, `--tab` or `--new`: that
-  one line alone. Never switch, start or open a chat another way.
+- `--hide`, `--min`, `--minimize`, `--switch`, `--tab`, `--copy` or
+  `--new`: that one line alone. Never switch, start or open a chat, or
+  copy a command, another way.
 - `--answer`: take what follows it as the user's own answer to the board's
   question, and go on as for any answer of theirs.
 

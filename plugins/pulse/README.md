@@ -26,7 +26,7 @@ older than 2.1.332, where it stays off, or managed settings that keep a user
 plugin's hooks from running), `/pulse` prints the board in the chat, as it
 always has. A pane flag then reaches the skill, which says in one line that
 the pane is not running: `--open` and `--all` print the board under that
-line, `--hide`, `--min`, `--switch`, `--tab` and `--new` print the line alone, and
+line, `--hide`, `--min`, `--switch`, `--tab`, `--copy` and `--new` print the line alone, and
 `--answer` is taken as your answer to the board's question.
 
 ## Commands
@@ -41,6 +41,7 @@ line, `--hide`, `--min`, `--switch`, `--tab` and `--new` print the line alone, a
 | `/pulse --all` | Show every chat in the pane; again for this chat's board |
 | `/pulse --switch <n or id>` | Resume another chat of this project in this terminal, by its number in the all-chats view or its id; asks first where it would end something |
 | `/pulse --tab <n or id>` | Open another project's chat in a new tab of this terminal (cmux), resumed in its own folder; asks first where it would end something |
+| `/pulse --copy <n or id>` | Copy another project's chat's resume command (`cd '<folder>' && claude --resume <id>`) to the clipboard, where the pane shows one for it; nothing is switched, opened or ended |
 | `/pulse --new` | Start a new chat in this terminal; asks first while this one has work running |
 | `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
 | `/cockpit`, `/pulse-live` | The pane's old names, kept for one release: show, then minimize, then hide; `/cockpit answer <n>` |
@@ -317,12 +318,28 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
 
 - **This project only.** Claude Code resumes a chat in this terminal only
   when it belongs to this project (the folder its transcript is kept in).
-  Another project's chat has its button dim; picking it shows
-  `cd '<folder>' && claude --resume <id>` to copy (`c: copy`) and run in a
-  terminal of its own, with a warning where it is still open somewhere. As recon does, the command is offered only for a
-  UUID-shaped id and a folder with no backslash.
+  Another project's chat has its button dim; picking it shows a short note:
+  one status line (`shop · other project · open in process 777`), a second
+  line only where there is a warning, then
+  `cd '<folder>' && claude --resume <id>` on its own line, then the keys
+  (`t: new tab  c: copy  n: ok`), each set apart by a blank line. As recon
+  does, the command is offered only for a UUID-shaped id and a folder with
+  no backslash.
+- **Copying the command.** `c` on that note, or `/pulse --copy <n or id>`
+  with no model turn, puts exactly the command shown on the clipboard; the
+  key reads `c: copied` for 2 seconds, and `--copy` turns the pane to that
+  note and answers `Copied: <command>`. pulse copies through Claude Code's
+  own clipboard (a terminal's clipboard tool, or OSC 52), and where that
+  reports it took nothing on a terminal, through `pbcopy` on macOS; a press
+  from another device never writes this machine's clipboard. Measured in
+  cmux 0.65.2 on macOS, the engine's copy lands within a second. Where neither
+  takes it, the note says to select the command by hand. It copies only
+  what `resumeOf` makes: a UUID-shaped id and a folder with no backslash,
+  quote or control character; any other command stays shown, with no `c`.
+  `--copy` copies nothing for a chat of this project (it loads here, with
+  `/pulse --switch`) or for one with no command shown.
 - **Another project's chat in a new tab.** Inside cmux, that note also
-  offers `t: new tab`, and `/pulse --tab <n or id>` does the same with no
+  offers `t: new tab`, and `/pulse --tab <n>` (or the chat's id) does the same with no
   model turn: pulse opens a new tab in this chat's cmux workspace, in the
   chat's own folder, running `claude --resume <id>`. The folder and the id
   are passed to cmux's `new-surface` as arguments of their own, never in a
@@ -365,7 +382,8 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
 - A number in `/pulse --switch <n>` is the chat the list last drew that row
   for, even where the list has moved since (not one under `+N more`, nor an
   ended chat above the prompt, where those are not drawn); before it has
-  drawn any, there is none to pick. `/pulse --switch`, `/pulse --tab` and `/pulse
+  drawn any, there is none to pick. `/pulse --copy <n>` takes its number the
+  same way. `/pulse --switch`, `/pulse --tab` and `/pulse
   --new` ask in the pane (the command again is the yes for two minutes), which they show on
   every chat; the same command again is the yes, as is `y` in the pane. A
   switch from a command starts once the command has answered.

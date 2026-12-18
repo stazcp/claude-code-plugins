@@ -161,11 +161,13 @@ test('a chat open in another process is ended there only after a yes that names 
   const { loads, kills } = seeded($, on)
   await $.session.start(START)
   const ui = await allChats($)
-  const asked =
-    '"Filters" is open in another terminal (process 4242, busy). Switching ends it there, and its 2 subagents, 1 background shell and 1 workflow run with it. End it and switch?'
-
   await ui.press({ key: `chat-${OPEN}` })
-  expect((await body($, ui)).slice(0, 2)).toEqual([asked, '[y: yes]  [n: no]'])
+  expect((await body($, ui)).slice(0, 4)).toEqual([
+    'Filters · open in process 4242 (busy)',
+    'End it there and switch? That also ends its 2 subagents, 1 background shell and 1 workflow run.',
+    '',
+    '[y: yes]  [n: no]',
+  ])
   expect(kills()).toEqual([])
 
   // No: nothing is done, and the question goes.
@@ -190,9 +192,11 @@ test('a chat whose process will not end, or will not be told to, is never loaded
   await ui.press({ key: 'switch-yes' })
   expect(loads).toEqual([])
   const command = `cd '${CWD}' && claude --resume ${OPEN}`
-  expect((await body($, ui)).slice(0, 3)).toEqual([
+  expect((await body($, ui)).slice(0, 5)).toEqual([
     'Could not end process 4242 (kill: 4242: Operation not permitted). Close it there, then run this:',
+    '',
     command,
+    '',
     '[c: copy]  [n: ok]',
   ])
 
@@ -209,19 +213,14 @@ test('a chat whose process will not end, or will not be told to, is never loaded
   expect((await body($))[0]).toBe('Process 4242 has not ended after 10 s: nothing loaded.')
 })
 
-test('a chat of another project is not loaded: its command is offered to copy', CLOSED, async ($, on) => {
+test('a chat of another project is not loaded: its command is shown, and a folder with a quote in it is not copied', CLOSED, async ($, on) => {
   const { loads, copied } = seeded($, on)
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
-  expect((await body($, ui)).slice(0, 3)).toEqual([
-    `"Billing" is in another project, which this terminal can't load. To resume it, run this in a terminal of its own:`,
-    AWAY_COMMAND,
-    '[c: copy]  [n: ok]',
-  ])
-  await ui.press({ key: 'switch-copy' })
-  expect(copied).toEqual([AWAY_COMMAND])
-  expect((await body($, ui))[0]).toBe('Copied. Paste it in a terminal of its own.')
+  expect((await body($, ui)).slice(0, 6)).toEqual(['Billing · other project', '', AWAY_COMMAND, '', '[n: ok]', ''])
+  expect(await pulse($, `--copy ${AWAY}`)).toBe(`Can't copy this one safely: select it instead.\nBilling · other project\n${AWAY_COMMAND}`)
+  expect(copied).toEqual([])
   await ui.press({ key: 'switch-no' })
   await ui.unmount()
   expect((await body($))[0]).toMatch(/^─ Chats/)
@@ -235,9 +234,7 @@ test('where `claude agents` cannot say, no chat is loaded, not even one its reco
   expect((await body($, ui)).find(line => line.includes('Filters'))).toMatch(/^\[2: \?\]/)
 
   await ui.press({ key: `chat-${OPEN}` })
-  expect((await body($, ui))[0]).toBe(
-    `Can't tell whether "Filters" is still open somewhere (claude agents did not answer), so it is not loaded here. Once you know it is closed, this resumes it:`,
-  )
+  expect((await body($, ui)).slice(0, 2)).toEqual(['Filters · may still be open · not loaded here', 'No answer from claude agents. Resume it once it is closed.'])
   await ui.press({ key: `chat-${ENDED}` })
   await ui.unmount()
   expect((await body($))[0]).toBe(`Can't tell whether "Old search" is open elsewhere (claude agents did not answer): nothing switched.`)
@@ -249,8 +246,9 @@ test('leaving this chat while its agents are out asks first', CLOSED, async ($, 
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${ENDED}` })
-  expect((await body($, ui)).slice(0, 2)).toEqual([
+  expect((await body($, ui)).slice(0, 3)).toEqual([
     'Switch to "Old search"? This chat has 2 subagents running; leaving it may stop them.',
+    '',
     '[y: yes]  [n: no]',
   ])
   expect(loads).toEqual([])
@@ -298,15 +296,16 @@ test('/pulse --switch takes a number or an id, goes once the command has answere
 
   // Open elsewhere: asked in the pane, which comes up on every chat.
   const said = await pulse($, `--switch ${OPEN}`)
-  expect(said).toMatch(/^"Filters" is open in another terminal \(process 4242, busy\)\./)
-  expect(said).toMatch(new RegExp(`Press y in the pane, or run /pulse --switch ${OPEN} again, to go ahead; n to leave things as they are\\.$`))
+  expect(said).toBe(
+    'Filters · open in process 4242 (busy)\nEnd it there and switch? That also ends its 2 subagents, 1 background shell and 1 workflow run.\nPress y in the pane, or run the same command again, to go ahead; n leaves things as they are.',
+  )
   expect([...panes]).toEqual(['cockpit'])
-  expect((await body($))[0]).toMatch(/^"Filters" is open/)
+  expect((await body($))[0]).toBe('Filters · open in process 4242 (busy)')
   expect(kills()).toEqual([])
 
   // Again: the yes. It goes once the command has answered, and says so.
   expect(await pulse($, `--switch ${OPEN}`)).toBe(
-    'Going ahead: "Filters" is open in another terminal (process 4242, busy). Switching ends it there, and its 2 subagents, 1 background shell and 1 workflow run with it.',
+    'Going ahead: Filters · open in process 4242 (busy)',
   )
   expect(loads).toEqual([])
   await clock.settle()
@@ -359,9 +358,12 @@ test('a chat that never said it ended and that `claude agents` does not list is 
   const ui = await allChats($)
   expect((await body($, ui)).find(line => line.includes('Nightly'))).toMatch(/^\[3: \?\]/)
   await ui.press({ key: `chat-${UNLISTED}` })
-  expect((await body($, ui)).slice(0, 3)).toEqual([
-    'Can\'t tell whether "Nightly" is still open somewhere (its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p), so it is not loaded here. Once you know it is closed, this resumes it:',
+  expect((await body($, ui)).slice(0, 6)).toEqual([
+    'Nightly · may still be open · not loaded here',
+    'Its record never said it ended, and claude agents does not list it (it may run as claude -p). Resume it once it is closed.',
+    '',
     `cd '${CWD}' && claude --resume ${UNLISTED}`,
+    '',
     '[c: copy]  [n: ok]',
   ])
   await ui.unmount()
@@ -373,7 +375,7 @@ test('a yes by command is to a question of the last two minutes: an older one is
   await $.session.start(START)
   await pulse($, `--switch ${OPEN}`)
   await clock.advance(3 * MINUTE)
-  expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^"Filters" is open in another terminal/)
+  expect(await pulse($, `--switch ${OPEN}`)).toMatch(/^Filters · open in process 4242 \(busy\)\n/)
   await clock.settle()
   expect(kills()).toEqual([])
 })
@@ -402,9 +404,10 @@ test('a background session is not ended from here', CLOSED, async ($, on) => {
   const ui = await allChats($)
   await ui.press({ key: `chat-${OPEN}` })
   await ui.unmount()
-  expect((await body($))[0]).toBe(
-    '"Filters" is open in another terminal, and it runs as a background session (process 4242), so pulse does not end it: close it there, then switch.',
-  )
+  expect((await body($)).slice(0, 2)).toEqual([
+    'Filters · open in process 4242',
+    'Pulse does not end it: it runs as a background session (process 4242). Close it there, then switch.',
+  ])
   expect(kills()).toEqual([])
   expect(loads).toEqual([])
 })
@@ -426,9 +429,11 @@ test('nothing is ended while something here waits on the person, and a switch st
   expect(kills()).toEqual(['-0 4242', '4242', '-0 4242'])
   expect(loads).toEqual([{ id: OPEN }])
   // A veto after the kill leaves the chat closed and not here: its command is offered.
-  expect((await body($, ui)).slice(0, 3)).toEqual([
+  expect((await body($, ui)).slice(0, 5)).toEqual([
     `Not switched: ${LOADED}. Its other terminal was already ended: pick it again here, or run this in a terminal of its own:`,
+    '',
     `cd '${CWD}' && claude --resume ${OPEN}`,
+    '',
     '[c: copy]  [n: ok]',
   ])
   await ui.unmount()
@@ -460,9 +465,10 @@ test('another project’s chat still open elsewhere is offered its command with 
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
-  expect((await body($, ui))[0]).toBe(
-    `"Billing" is in another project, which this terminal can't load. It is open in another terminal (process 777): close it there first, or two processes write one transcript. To resume it, run this in a terminal of its own:`,
-  )
+  expect((await body($, ui)).slice(0, 2)).toEqual([
+    'Billing · other project · open in process 777',
+    'Close it there before you resume it, or two processes write one transcript.',
+  ])
   await ui.unmount()
 })
 
@@ -519,7 +525,7 @@ test('a process that holds another chat too, or that claude agents gives no pid 
     // What `claude agents` said stands 3 seconds.
     await clock.advance(3_000)
     await ui.press({ key: `chat-${OPEN}` })
-    expect((await body($, ui))[0]).toBe(`"Filters" is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.`)
+    expect((await body($, ui))[1]).toBe(`Pulse does not end it: ${why}. Close it there, then switch.`)
     await ui.press({ key: 'switch-no' })
   }
 
@@ -578,7 +584,7 @@ test('a number again while a question is up is its yes only where that row is st
   await $.session.start(START)
   await pulse($, '--all')
   await paneOn($, { bodyColumns: 160 })
-  expect(await pulse($, '--switch 2')).toMatch(/^"Filters" is open in another terminal/)
+  expect(await pulse($, '--switch 2')).toMatch(/^Filters · open in process 4242 \(busy\)\n/)
   // The list moves: "Filters" ends, last active before "Old search", and row 2 is drawn for that one now.
   world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }]
   const long = ago(10 * MINUTE)

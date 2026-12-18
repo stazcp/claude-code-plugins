@@ -2,6 +2,7 @@ import type { Color } from 'claude-code'
 
 import type { Agent, Auto, Chat, Pr, PulseRecord, Run, Runs, Step, Switching, Unit, Usage, Worktree } from '../types'
 import { isRecent } from './swarm'
+import { isCopyable } from './switch'
 import type { Pick } from './switch'
 
 /** A run of text in one style; with `href`, a link where the site draws them. */
@@ -1326,19 +1327,23 @@ export const shownOf = (picks: readonly Pick[], isShort = false) => {
 }
 
 /**
- * The switcher's lines: its question in a frame with its yes and no, a line
- * while a switch is under way, or what came of one, with the command to copy
- * where it offers one.
+ * The switcher's lines, spaced out: its status line and any more, then, after
+ * a blank line, the command to copy where it offers one, and after another
+ * its keys, and a blank line after. A question stands in a frame with its
+ * yes and no. The blank lines stand above the prompt too: the note is short
+ * and goes at `n`.
  */
 export const switchingOf = (switching: Switching): Line[] => {
-  const text: Line = { spans: [{ text: switching.text }], isWrapped: true }
-  if (switching.step === 'going') return [{ spans: [{ text: switching.text, isDim: true }], isWrapped: true }]
+  const said: Line[] = switching.text.split('\n').map(text => ({ spans: [{ text }], isWrapped: true }))
+  const gap: Line[] = [{ spans: [] }]
+  if (switching.step === 'going') return said.map(line => ({ ...line, spans: line.spans.map(span => ({ ...span, isDim: true as const })) }))
   if (switching.step === 'asked') {
     return [
       {
         spans: [],
         callout: [
-          text,
+          ...said,
+          ...gap,
           {
             spans: [],
             actions: [
@@ -1350,18 +1355,21 @@ export const switchingOf = (switching: Switching): Line[] => {
       },
     ]
   }
+  const { command } = switching
 
   return [
-    text,
-    ...(switching.command === undefined ? [] : [{ spans: [{ text: switching.command, color: 'claude' as const }], isWrapped: true as const }]),
+    ...said,
+    ...(command === undefined ? [] : [...gap, { spans: [{ text: command, color: 'claude' as const }], isWrapped: true as const }]),
+    ...gap,
     {
       spans: [],
       actions: [
         ...(switching.canTab === true && switching.target !== undefined ? [{ key: 'switch-tab' as const, label: 'new tab', hotkey: 't' }] : []),
-        ...(switching.command === undefined ? [] : [{ key: 'switch-copy' as const, label: 'copy', hotkey: 'c' }]),
+        ...(isCopyable(command) ? [{ key: 'switch-copy' as const, label: switching.isCopied === true ? 'copied' : 'copy', hotkey: 'c' }] : []),
         { key: 'switch-no', label: 'ok', hotkey: 'n' },
       ],
     },
+    ...gap,
   ]
 }
 
