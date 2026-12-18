@@ -202,6 +202,10 @@ export type World = {
   cmuxDown?: string
   /** True for a cmux CLI that never answers: the engine's call rejects at its timeout. */
   tabHangs?: boolean
+  /** Why the engine's copy took nothing, where it takes nothing: `no-clipboard`, say. */
+  copyRefused?: 'no-surface' | 'no-clipboard' | 'unanswered' | 'refused'
+  /** True for a machine with no `pbcopy`, as off macOS. */
+  isPbcopyMissing?: boolean
 }
 
 /**
@@ -340,9 +344,13 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
 
     return { value: undefined } as never
   })
-  // Every text the mod copied.
+  // Every text the mod copied, by the engine's copy or by `pbcopy`, and the surface each was asked of.
   const copied: string[] = []
+  const piped: string[] = []
+  const copiedOn: (string | undefined)[] = []
   on('ui.copy', (_, e) => {
+    copiedOn.push(e.surface)
+    if (world.copyRefused !== undefined) return { value: { isCopied: false, reason: world.copyRefused } } as never
     copied.push(e.text)
 
     return { value: { isCopied: true } } as never
@@ -505,6 +513,13 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
       },
     })
     const [program, ...args] = e.argv
+    // macOS's clipboard tool: what it was given on its stdin.
+    if (program === 'pbcopy' && args.length === 0) {
+      if (world.isPbcopyMissing === true) throw new Error('pbcopy: not found')
+      piped.push(e.init?.stdin ?? '')
+
+      return said('')
+    }
     if (program === 'id' && args.join(' ') === '-u') return said(`${world.uid ?? UID}\n`)
     // The shell's parent: this process, as the engine starts it.
     if (program === 'sh' && args.join(' ') === '-c echo $PPID') return said(`${world.pid ?? 100}\n`)
@@ -608,6 +623,9 @@ export const host = (test$: Parameters<TestBody>[0], on: On, given: World = {}) 
     /** Every turn the mod stopped, and every text it copied. */
     aborted,
     copied,
+    /** Every text put on the clipboard through `pbcopy`, and the surface each engine copy was asked of. */
+    piped,
+    copiedOn,
     toasts,
     /** Every new tab the mod asked cmux for, as its arguments. */
     tabs: () => asked.filter(argv => argv[1] === 'new-surface').map(argv => argv.slice(1)),

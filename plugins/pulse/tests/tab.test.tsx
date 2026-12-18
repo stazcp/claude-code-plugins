@@ -111,11 +111,7 @@ test('in cmux, another project’s ended chat opens in a new tab at t, and nothi
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
-  expect((await body($, ui)).slice(0, 3)).toEqual([
-    `"Billing" is in another project, which this terminal can't load. Press t (or run /pulse --tab ${AWAY}) to open it in a new tab. To resume it, run this in a terminal of its own:`,
-    AWAY_COMMAND,
-    '[t: new tab]  [c: copy]  [n: ok]',
-  ])
+  expect((await body($, ui)).slice(0, 6)).toEqual(['Billing · other project', '', AWAY_COMMAND, '', '[t: new tab]  [c: copy]  [n: ok]', ''])
   await ui.press({ key: 'switch-tab' })
   expect(tabs()).toEqual([tabFor(AWAY)])
   expect((await body($, ui))[0]).toBe('Opened "Billing" in a new tab.')
@@ -140,13 +136,21 @@ test('a chat open in another process is ended there after a yes, and only then o
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY_OPEN}` })
-  expect((await body($, ui))[0]).toBe(
-    `"Invoices" is in another project, which this terminal can't load. It is open in another terminal (process 777). Press t (or run /pulse --tab ${AWAY_OPEN}) to end it there and open it in a new tab, or close it there first. To resume it, run this in a terminal of its own:`,
-  )
+  expect((await body($, ui)).slice(0, 6)).toEqual([
+    'Invoices · other project · open in process 777',
+    't ends it there and opens it in a new tab.',
+    '',
+    `cd '/work/shop' && claude --resume ${AWAY_OPEN}`,
+    '',
+    '[t: new tab]  [c: copy]  [n: ok]',
+  ])
   await ui.press({ key: 'switch-tab' })
-  expect((await body($, ui))[0]).toBe(
-    '"Invoices" is open in another terminal (process 777, idle). Opening it in a new tab ends it there, and its 1 subagent with it. End it and open it in a new tab?',
-  )
+  expect((await body($, ui)).slice(0, 4)).toEqual([
+    'Invoices · open in process 777 (idle)',
+    'End it there and open it in a new tab? That also ends its 1 subagent.',
+    '',
+    '[y: yes]  [n: no]',
+  ])
   expect(kills()).toEqual([])
   expect(tabs()).toEqual([])
   await ui.press({ key: 'switch-yes' })
@@ -164,13 +168,14 @@ test('/pulse --tab asks first for a chat open elsewhere, and the command again i
   const { clock, kills, tabs } = seeded($, on)
   await $.session.start(START)
   const said = await pulse($, `--tab ${AWAY_OPEN}`)
-  expect(said).toMatch(/^"Invoices" is open in another terminal \(process 777, idle\)\./)
-  expect(said).toMatch(new RegExp(`run /pulse --tab ${AWAY_OPEN} again, to go ahead`))
+  expect(said).toBe(
+    'Invoices · open in process 777 (idle)\nEnd it there and open it in a new tab? That also ends its 1 subagent.\nPress y in the pane, or run the same command again, to go ahead; n leaves things as they are.',
+  )
   // A switch is not the yes to a tab's question.
-  expect(await pulse($, `--switch ${AWAY_OPEN}`)).toMatch(/^"Invoices" is in another project/)
+  expect(await pulse($, `--switch ${AWAY_OPEN}`)).toMatch(/^Invoices · other project · open in process 777\n/)
   await pulse($, `--tab ${AWAY_OPEN}`)
   expect(kills()).toEqual([])
-  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toMatch(/^Going ahead: "Invoices" is open in another terminal/)
+  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toBe('Going ahead: Invoices · open in process 777 (idle)')
   await clock.settle()
   expect(kills()).toEqual(['-0 777', '777', '-0 777'])
   expect(tabs()).toEqual([tabFor(AWAY_OPEN)])
@@ -182,7 +187,7 @@ test('no tab is opened on a chat that is or may be live where pulse does not end
   // Its process holds another chat too.
   world.live = [...(world.live ?? []), { sessionId: 'x-other', pid: 777, status: 'idle', kind: 'interactive' }]
   expect(await pulse($, `--tab ${AWAY_OPEN}`)).toBe(
-    `"Invoices" is open in another terminal, and its process 777 also holds 1 other chat, which ending it would end too, so pulse does not end it. Close it there, then run this: cd '/work/shop' && claude --resume ${AWAY_OPEN}`,
+    `Invoices · open in process 777\nPulse does not end it: its process 777 also holds 1 other chat, which ending it would end too. Close it there first.\ncd '/work/shop' && claude --resume ${AWAY_OPEN}`,
   )
   // Listed under this very process. What `claude agents` said stands 3 s.
   await clock.advance(3_000)
@@ -190,11 +195,11 @@ test('no tab is opened on a chat that is or may be live where pulse does not end
     { sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' },
     { sessionId: AWAY_OPEN, pid: 100, status: 'idle', kind: 'interactive' },
   ]
-  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toMatch(/^"Invoices" is open in another terminal, and its process 100 also holds 1 other chat/)
+  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toMatch(/^Invoices · open in process 100\nPulse does not end it: its process 100 also holds 1 other chat/)
   // Listed by no process, and its record never said it ended: it may be live where `claude agents` does not look.
   await clock.advance(3_000)
   world.live = [{ sessionId: SESSION, pid: 100, status: 'idle', kind: 'interactive' }]
-  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toMatch(/^Can't tell whether "Invoices" is still open somewhere \(.*\), so no tab is opened for it\./)
+  expect(await pulse($, `--tab ${AWAY_OPEN}`)).toMatch(/^Invoices · may still be open · no tab opened\nIts record never said it ended/)
   // `claude agents` cannot say: no tab, even for a chat whose record says it ended.
   await clock.advance(3_000)
   world.live = undefined
@@ -209,15 +214,9 @@ test('outside cmux, or for a folder it cannot pass, there is no tab: the command
   await $.session.start(START)
   const ui = await allChats($)
   await ui.press({ key: `chat-${AWAY}` })
-  expect((await body($, ui)).slice(0, 3)).toEqual([
-    `"Billing" is in another project, which this terminal can't load. To resume it, run this in a terminal of its own:`,
-    AWAY_COMMAND,
-    '[c: copy]  [n: ok]',
-  ])
+  expect((await body($, ui)).slice(0, 5)).toEqual(['Billing · other project', '', AWAY_COMMAND, '', '[c: copy]  [n: ok]'])
   await ui.unmount()
-  expect(await pulse($, `--tab ${AWAY}`)).toBe(
-    `"Billing" is in another project, and pulse opens a tab only in cmux, and this terminal is not cmux. To resume it, run this in a terminal of its own: ${AWAY_COMMAND}`,
-  )
+  expect(await pulse($, `--tab ${AWAY}`)).toBe(`Billing · other project · no tab: pulse opens tabs only in cmux\n${AWAY_COMMAND}`)
   expect(tabs()).toEqual([])
 })
 
@@ -226,7 +225,7 @@ test('a quote in the folder keeps the tab off in cmux too', CLOSED, async ($, on
   writes.set(fileOf(AWAY), away(AWAY, { name: 'Billing', cwd: "/work/it's shop", auto: ended(3 * MINUTE), updatedAt: ago(3 * MINUTE) }))
   await $.session.start(START)
   expect(await pulse($, `--tab ${AWAY}`)).toBe(
-    `"Billing" is in another project, and its folder or id can't be passed to a new tab safely. To resume it, run this in a terminal of its own: cd '/work/it'\\''s shop' && claude --resume ${AWAY}`,
+    `Billing · other project · no tab: its folder or id can't go to a new tab safely\ncd '/work/it'\\''s shop' && claude --resume ${AWAY}`,
   )
   expect(tabs()).toEqual([])
 })

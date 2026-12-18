@@ -30,7 +30,7 @@ import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, r
 import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
-import { folderOf, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, tabOf, terminalOf, unendableOf } from './switch'
+import { folderOf, isCopyable, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, tabOf, terminalOf, unendableOf } from './switch'
 import type { Pick } from './switch'
 
 // How long a `gh` answer stands, so a fast loop of turns asks once a minute.
@@ -74,9 +74,9 @@ const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
 // `/pulse --open`, `--min`, `--hide`, `--all`, `--answer <which>`: the pane's
 // controls. Only a line that is one of these whole is the pane's.
-const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--tab|--new)(?:\s+(.*?))?\s*$/i
+const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--tab|--copy|--new)(?:\s+(.*?))?\s*$/i
 const FLAG_USAGE =
-  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, or --new; /pulse alone prints the board.'
+  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, --copy <number or chat id>, or --new; /pulse alone prints the board.'
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
 // The band the pane's head sits on: the theme's own fill for the person's
@@ -1557,76 +1557,69 @@ const hereNow = async ($: EngineInterface, sessionId: string) => {
   return { isTurn, agents, shells: shellsOf(sessionId), workflows }
 }
 
+// Why a chat that may be open somewhere is not known to be closed, in a sentence.
+const unknownOf = (rows: Live[] | null) =>
+  rows === null ? 'No answer from claude agents.' : 'Its record never said it ended, and claude agents does not list it (it may run as claude -p).'
+
 /**
  * What picking another project's chat would do: it is not this terminal's to
  * load, so it gets its command to copy, and, where pulse can open a tab in
  * this terminal, a new tab (`isTab`, or `t` on the note). A tab is opened
  * only for a chat known to be open nowhere: one open in another process asks
  * first and ends it there, as a switch does, and one that may be open
- * somewhere gets its command alone.
+ * somewhere gets its command alone. Each says how the chat stands in one
+ * short line (`shop · other project · open in process 777`), and anything
+ * more on the next.
  */
 const awayOf = async (
   $: EngineInterface,
   pick: Pick,
-  { name, command, isTab }: { name: string; command: string | undefined; isTab: boolean },
+  { title, command, isTab }: { title: string; command: string | undefined; isTab: boolean },
 ): Promise<Plan> => {
   const target = pick.chat.sessionId
   const terminal = await terminalNow($)
   const tab = tabOf(terminal, pick.chat.cwd, target)
   const offered = command === undefined ? {} : { command }
-  const run = command === undefined ? '' : ' To resume it, run this in a terminal of its own:'
+  const unsafe = command === undefined ? "\nIts folder or id can't go in a command safely." : ''
   const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await liveNow($)).rows ?? []) : undefined
+  const openIn = pick.live?.pid === undefined ? 'open elsewhere' : `open in process ${pick.live.pid}`
   if (!isTab) {
     // Resumed elsewhere while it is still open, two processes would write one transcript.
-    const live_ =
-      pick.where === 'open'
-        ? tab !== undefined && why === undefined
-          ? ` It is open in another terminal (process ${pick.live?.pid ?? '?'}). Press t (or run /pulse --tab ${target}) to end it there and open it in a new tab, or close it there first.`
-          : ` It is open in another terminal (process ${pick.live?.pid ?? '?'}): close it there first, or two processes write one transcript.`
-        : pick.where === 'unknown'
-          ? ` It may still be open somewhere: make sure it is closed first, or two processes write one transcript.`
-          : tab !== undefined
-            ? ` Press t (or run /pulse --tab ${target}) to open it in a new tab.`
-            : ''
     const canTab = tab !== undefined && pick.where !== 'unknown' && why === undefined
+    const status =
+      pick.where === 'open'
+        ? `${title} · other project · ${openIn}${
+            canTab ? '\nt ends it there and opens it in a new tab.' : '\nClose it there before you resume it, or two processes write one transcript.'
+          }`
+        : pick.where === 'unknown'
+          ? `${title} · other project · may still be open\nMake sure it is closed before you resume it, or two processes write one transcript.`
+          : `${title} · other project`
 
     return command === undefined
-      ? { kind: 'note', text: `${name} is in another project, which this terminal can't load, and its folder or id can't be put in a command safely.${live_}` }
-      : { kind: 'note', text: `${name} is in another project, which this terminal can't load.${live_}${run}`, command, target, ...(canTab ? { canTab: true as const } : {}) }
+      ? { kind: 'note', text: `${status}${unsafe}` }
+      : { kind: 'note', text: status, command, target, ...(canTab ? { canTab: true as const } : {}) }
   }
   if (tab === undefined) {
-    const where_ =
-      terminal === undefined
-        ? 'pulse opens a tab only in cmux, and this terminal is not cmux'
-        : "its folder or id can't be passed to a new tab safely"
+    const where_ = terminal === undefined ? 'pulse opens tabs only in cmux' : "its folder or id can't go to a new tab safely"
 
-    return { kind: 'note', text: `${name} is in another project, and ${where_}.${run}`, ...offered }
+    return { kind: 'note', text: `${title} · other project · no tab: ${where_}${unsafe}`, ...offered }
   }
   if (pick.where === 'unknown') {
-    const asked_ = await liveNow($)
-    const because =
-      asked_.rows === null
-        ? 'claude agents did not answer'
-        : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
-    const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
-
-    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${because}), so no tab is opened for it.${close}`, ...offered }
+    return { kind: 'note', text: `${title} · may still be open · no tab opened\n${unknownOf((await liveNow($)).rows)}${unsafe}`, ...offered }
   }
   if (why !== undefined) {
-    const close = command === undefined ? '' : ' Close it there, then run this:'
-
-    return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it.${close}`, ...offered }
+    return { kind: 'note', text: `${title} · ${openIn}\nPulse does not end it: ${why}. Close it there first.${unsafe}`, ...offered }
   }
   if (pick.where === 'open' && pick.live?.pid !== undefined) {
     const { pid, status } = pick.live
     const { agentsOut, shells, workflows } = pick.chat
     const there = runningOf({ agents: agentsOut, shells: shells ?? 0, workflows: workflows ?? 0 })
-    const unknown = shells === undefined ? ' (its background shells, if any, are not known)' : ''
-    const ends = there === '' ? `` : `, and its ${there} with it`
+    const unknown = shells === undefined ? ' Its background shells, if any, are not known.' : ''
+    const ends = there === '' ? '' : ` That also ends its ${there}.`
 
     return {
       kind: 'ask',
-      text: `${name} is open in another terminal (process ${pid}, ${status}). Opening it in a new tab ends it there${ends}${unknown}. End it and open it in a new tab?`,
+      text: `${title} · open in process ${pid} (${status})\nEnd it there and open it in a new tab?${ends}${unknown}`,
       target: pick,
       pid,
       isTurn: false,
@@ -1635,7 +1628,7 @@ const awayOf = async (
     }
   }
 
-  return { kind: 'go', text: `Opening ${name} in a new tab…`, target: pick, isTurn: false, key: `tab\n${target}`, isTab: true }
+  return { kind: 'go', text: `Opening "${title}" in a new tab…`, target: pick, isTurn: false, key: `tab\n${target}`, isTab: true }
 }
 
 /**
@@ -1658,34 +1651,36 @@ const planOf = async ($: EngineInterface, target: string | undefined, { isTab = 
   }
   const pick = (await picksNow($)).find(one => one.chat.sessionId === target)
   if (pick === undefined) return { kind: 'note', text: 'That chat is not in the list: /pulse --all shows them.' }
-  const name = `"${chatName(pick.chat)}"`
+  const title = chatName(pick.chat)
+  const name = `"${title}"`
   if (pick.where === 'here') return { kind: 'note', text: `Already here: ${name} is this chat.` }
   const command = resumeOf(pick.chat.cwd, pick.chat.sessionId)
-  if (!pick.isSameProject) return awayOf($, pick, { name, command, isTab })
+  if (!pick.isSameProject) return awayOf($, pick, { title, command, isTab })
   if (pick.where === 'unknown') {
-    const asked_ = await liveNow($)
-    const why =
-      asked_.rows === null
-        ? 'claude agents did not answer'
-        : 'its record never said it ended, and claude agents does not list it: its process may have died, or it runs where claude agents does not look, such as claude -p'
-    const close = command === undefined ? '' : ' Once you know it is closed, this resumes it:'
+    const resume = command === undefined ? '' : ' Resume it once it is closed.'
 
-    return { kind: 'note', text: `Can't tell whether ${name} is still open somewhere (${why}), so it is not loaded here.${close}`, ...(command === undefined ? {} : { command }) }
+    return {
+      kind: 'note',
+      text: `${title} · may still be open · not loaded here\n${unknownOf((await liveNow($)).rows)}${resume}`,
+      ...(command === undefined ? {} : { command }),
+    }
   }
   const why = pick.where === 'open' && pick.live !== undefined ? unendableOf(pick.live, (await liveNow($)).rows ?? []) : undefined
   if (why !== undefined) {
-    return { kind: 'note', text: `${name} is open in another terminal, and ${why}, so pulse does not end it: close it there, then switch.` }
+    const openIn = pick.live?.pid === undefined ? 'open elsewhere' : `open in process ${pick.live.pid}`
+
+    return { kind: 'note', text: `${title} · ${openIn}\nPulse does not end it: ${why}. Close it there, then switch.` }
   }
   if (pick.where === 'open' && pick.live?.pid !== undefined) {
     const { pid, status } = pick.live
     const { agentsOut, shells, workflows } = pick.chat
     const there = runningOf({ agents: agentsOut, shells: shells ?? 0, workflows: workflows ?? 0 })
-    const unknown = shells === undefined ? ' (its background shells, if any, are not known)' : ''
-    const ends = there === '' ? `` : `, and its ${there} with it`
+    const unknown = shells === undefined ? ' Its background shells, if any, are not known.' : ''
+    const ends = there === '' ? '' : ` That also ends its ${there}.`
 
     return {
       kind: 'ask',
-      text: `${name} is open in another terminal (process ${pid}, ${status}). Switching ends it there${ends}${unknown}.${leaves} End it and switch?`,
+      text: `${title} · open in process ${pid} (${status})\nEnd it there and switch?${ends}${unknown}${leaves}`,
       target: pick,
       pid,
       isTurn: here.isTurn,
@@ -1705,7 +1700,7 @@ const noteOf = async ($: EngineInterface, from: string, text: string, command?: 
   const offered = tab?.canTab === true && tab.target !== undefined ? { target: tab.target, canTab: true as const } : {}
   await update($, switching, () => ({ from, step: 'note' as const, text, ...(command === undefined ? {} : { command }), ...offered }))
 
-  return command === undefined ? text : `${text} ${command}`
+  return command === undefined ? text : `${text}\n${command}`
 }
 
 /** A new chat in this folder: the engine's `{}`, or where it refuses that, a clear (`{ messages: [] }`), which is one. */
@@ -1958,10 +1953,13 @@ const later = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
     const said = await goTo($, plan).catch(() => undefined)
     const was = await read($, switching).catch(() => null)
     // What came of it, where the pane may not be on screen to say so.
-    if (said !== undefined && was?.step === 'note') $.ui.toast(said)
+    if (said !== undefined && was?.step === 'note') $.ui.toast(said.replaceAll('\n', ' '))
   })
 
-  return plan.kind === 'ask' ? `Going ahead: ${plan.text.replace(/\s*[^.?]*\?$/, '')}` : plan.text
+  // A question's status line, or its one line with the question taken off.
+  const [status = '', ...more] = plan.text.split('\n')
+
+  return plan.kind === 'ask' ? `Going ahead: ${more.length > 0 ? status : status.replace(/\s*[^.?]*\?$/, '')}` : plan.text
 }
 
 /** The person's yes to the question on screen: goes, if what it named still stands; else asks again. */
@@ -1992,14 +1990,66 @@ const act = async ($: EngineInterface, key: Action['key'], surface?: Parameters<
   const isSame = (held: Switching | null) => held?.from === was.from && held.step === was.step && held.text === was.text
   if (key === 'switch-no') return update($, switching, held => (isSame(held) ? null : held))
   if (key === 'switch-tab' && was.step === 'note' && was.canTab === true && was.target !== undefined) return choose($, was.target, { isTab: true })
-  if (key === 'switch-copy' && was.command !== undefined) {
-    const copied = await $.ui.copy({ text: was.command, ...(surface === undefined ? {} : { surface }) }).catch(() => undefined)
-    const text = copied?.isCopied === true ? 'Copied. Paste it in a terminal of its own.' : 'Could not copy it here: select it below.'
-
-    return update($, switching, held => (isSame(held) ? { ...was, text } : held))
-  }
+  if (key === 'switch-copy' && isCopyable(was.command)) return copied($, was, await copyOf($, was.command, surface))
 
   return undefined
+}
+
+// How long the copy key reads `copied` once its command is on the clipboard.
+const COPIED_MS = 2000
+
+/**
+ * Puts a resume command on the clipboard of the surface asked from: the
+ * engine's copy (a terminal's clipboard tool or OSC 52), and where a terminal
+ * reports it found no clipboard (`no-clipboard`, not a refusal), macOS's
+ * `pbcopy`. False where neither took it.
+ */
+const copyOf = async ($: EngineInterface, text: string, surface?: Parameters<typeof $.ui.copy>[0]['surface']) => {
+  const said = await $.ui.copy({ text, ...(surface === undefined ? {} : { surface }) }).catch(() => undefined)
+  if (said?.isCopied === true) return true
+  // Only where the terminal found no clipboard: a copy a hook refused, or one with no surface, stays refused.
+  if (said?.reason !== 'no-clipboard') return false
+  // Never this machine's clipboard for a press from another device.
+  const on = surface ?? (await $.session.surfaces().catch(() => [] as string[]))[0]
+  if (on !== 'terminal') return false
+  const piped = await $.process.run(['pbcopy'], { stdin: text, timeoutMs: AGENTS_MS }).catch(() => undefined)
+
+  return piped?.exitCode === 0
+}
+
+/**
+ * Says in the note what came of a copy: its key reads `copied` for a moment,
+ * or the note says to select the command by hand. Only the note copied from:
+ * another that has taken its place stays.
+ */
+// The latest copy, by its count: only its own timer takes `copied` off the key.
+let copies = 0
+// What a failed copy adds to its note, taken off again by the next.
+const UNCOPIED = "Couldn't copy it here: select it below."
+
+const copied = async ($: EngineInterface, was: Switching, isCopied: boolean) => {
+  const isSame = (held: Switching | null): held is Switching => held?.from === was.from && held.step === 'note' && held.command === was.command
+  const { isCopied: _, ...rest } = was
+  // The note's warning stays: it matters most to a command run by hand.
+  const base = was.text.endsWith(`\n${UNCOPIED}`) ? was.text.slice(0, -UNCOPIED.length - 1) : was.text
+  copies += 1
+  if (!isCopied) {
+    await update($, switching, held => (isSame(held) ? { ...rest, text: `${base}\n${UNCOPIED}` } : held))
+
+    return false
+  }
+  const mine = copies
+  await update($, switching, held => (isSame(held) ? { ...held, text: base, isCopied: true as const } : held))
+  $.clock.after(COPIED_MS, () =>
+    update($, switching, held => {
+      if (mine !== copies || !isSame(held) || held.isCopied !== true) return held
+      const { isCopied: _, ...rest } = held
+
+      return rest
+    }).catch(() => undefined),
+  )
+
+  return true
 }
 
 /**
@@ -2477,6 +2527,26 @@ const hidePane = async ($: EngineInterface) => {
  * opens another project's chat in a new tab of this terminal the same way.
  */
 const switchTo = async ($: EngineInterface, said: string, { isTab = false } = {}) => {
+  const found = await pickedBy($, said)
+  if (typeof found === 'string') return found
+  const text = said.trim()
+  const isNumber = /^\d+$/.test(text)
+  const sessionId = await $.session.id()
+  // A number again while a question is up is its yes only where that row is still the chat asked about.
+  const was = await read($, switching)
+  const isUp = was?.from === sessionId && was.step === 'asked' && was.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
+  if (isNumber && isUp && was?.target !== found.chat.sessionId) {
+    return `The list has moved: row ${text} is now "${chatName(found.chat)}", not the chat the question on screen is about. Press y in the pane to answer it; n leaves it.`
+  }
+
+  return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true, isTab }), found.chat.sessionId)
+}
+
+/**
+ * The chat a command names: by its number in the all-chats view as last
+ * drawn, or by its id or the start of it; else why none, in a line.
+ */
+const pickedBy = async ($: EngineInterface, said: string): Promise<Pick | string> => {
   // A number is the one the person read: the list as last drawn, not one read afresh, where places may have moved.
   const sessionId = await $.session.id()
   const text = said.trim()
@@ -2498,17 +2568,53 @@ const switchTo = async ($: EngineInterface, said: string, { isTab = false } = {}
           ? starts[0]
           : undefined
         : pickBy(picks, text)
-  if (found === undefined) return `No chat ${said.trim()} in the list: /pulse --all shows them, numbered.`
-  // A number again while a question is up is its yes only where that row is still the chat asked about.
-  const was = await read($, switching)
-  const isUp = was?.from === sessionId && was.step === 'asked' && was.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
-  if (isNumber && isUp && was?.target !== found.chat.sessionId) {
-    const answer = was?.target === undefined ? '/pulse --new' : `/pulse ${was.isTab === true ? '--tab' : '--switch'} ${was.target}`
 
-    return `The list has moved: row ${text} is now "${chatName(found.chat)}", not the chat the question on screen is about. To answer it, run ${answer} or press y in the pane; n leaves it.`
+  return found ?? `No chat ${text} in the list: /pulse --all shows them, numbered.`
+}
+
+/**
+ * `/pulse --copy <number or id>`: puts the chat's resume command on the
+ * clipboard, where the pane shows one for it (another project's chat, or one
+ * that may still be open somewhere), and shows that note, its key reading
+ * `copied` for a moment. Where it can't be copied, the answer carries the
+ * command to select instead. Nothing is switched, opened or ended.
+ */
+const copyTo = async ($: EngineInterface, said: string, { isHere = true } = {}) => {
+  if (isGoing) return 'A switch is under way.'
+  const found = await pickedBy($, said)
+  if (typeof found === 'string') return found
+  const plan = await planOf($, found.chat.sessionId)
+  if (plan.kind !== 'note') return `Nothing to copy: "${chatName(found.chat)}" is this project's, and /pulse --switch ${said.trim()} resumes it here.`
+  const { command } = plan
+  if (!isCopyable(command)) {
+    return command === undefined ? `Nothing to copy.\n${plan.text}` : `Can't copy this one safely: select it instead.\n${plan.text}\n${command}`
   }
+  // Typed on another device, this machine's clipboard is not the one meant: the command is given to select.
+  if (!isHere) return `Not copied from another device: select it instead.\n${plan.text}\n${command}`
+  // The answer carries the note's warning wherever it has one: the pane may not show it.
+  const warned = plan.text.includes('\n') ? `\n${plan.text}` : ''
+  const answer = (isCopied: boolean) => (isCopied ? `Copied: ${command}${warned}` : `Couldn't copy it here: select it instead.${warned}\n${command}`)
+  const sessionId = await $.session.id()
+  const was = await read($, switching)
+  // A question on screen stays: the command is copied, and the pane is left as it is.
+  if (was?.from === sessionId && was.step !== 'note') return answer(await copyOf($, command))
+  await noteOf($, sessionId, plan.text, command, plan)
+  await showAll($)
+  const shown = await read($, switching)
 
-  return asked($, await choose($, found.chat.sessionId, { isAgain: true, isHeld: true, isTab }), found.chat.sessionId)
+  return answer(shown !== null && (await copied($, shown, await copyOf($, command))))
+}
+
+/** Shows the pane whole on every chat, where the switcher's question or note stands. */
+const showAll = async ($: EngineInterface) => {
+  const isAll = (await read($, view)) === 'full' && (await read($, panel)) === 'all' && (await paneNow($)).isSeen
+  if (isAll) return
+  await settle($).catch(() => undefined)
+  await openPane($, 'full').catch(() => undefined)
+  if ((await read($, view)) === 'full') {
+    await update($, panel, () => 'all' as const)
+    track($)
+  }
 }
 
 /**
@@ -2519,18 +2625,8 @@ const asked = async ($: EngineInterface, text: string, target: string | undefine
   const [was, sessionId] = await Promise.all([read($, switching), $.session.id()])
   // Only a question this command has just put: a yes it gave goes on, unasked.
   if (was?.from !== sessionId || was.step !== 'asked' || was.target !== target || text !== was.text) return text
-  const isAll = (await read($, view)) === 'full' && (await read($, panel)) === 'all' && (await paneNow($)).isSeen
-  if (!isAll) {
-    await settle($).catch(() => undefined)
-    await openPane($, 'full').catch(() => undefined)
-    if ((await read($, view)) === 'full') {
-      await update($, panel, () => 'all' as const)
-      track($)
-    }
-  }
-  const again = was.target === undefined ? '/pulse --new' : `/pulse ${was.isTab === true ? '--tab' : '--switch'} ${was.target}`
-
-  return `${text} Press y in the pane, or run ${again} again, to go ahead; n to leave things as they are.`
+  await showAll($)
+  return `${text}\nPress y in the pane, or run the same command again, to go ahead; n leaves things as they are.`
 }
 
 /**
@@ -2741,6 +2837,7 @@ export const register: Register = (on, options) => {
 
       return { text: await switchTo($, rest, { isTab: name === '--tab' }) }
     }
+    if (name === '--copy') return { text: rest === undefined ? FLAG_USAGE : await copyTo($, rest, { isHere: e.origin.kind === 'composer' }) }
     if (rest !== undefined) return { text: FLAG_USAGE }
     if (name === '--new') return { text: await asked($, await choose($, undefined, { isAgain: true, isHeld: true }), undefined) }
     // The person has the pane in hand: it is not opened on its own after this.

@@ -304,7 +304,7 @@ export type Switching = {
   at?: number
   /** The chat to switch to; absent for a new chat. */
   target?: string
-  /** What the pane says: the question, what is under way, or what came of it. */
+  /** What the pane says: the question, what is under way, or what came of it; a status line first, then any more, each after a `\n`. */
   text: string
   /** The process a yes ends, as it was asked. */
   pid?: number
@@ -314,6 +314,8 @@ export type Switching = {
   isTab?: true
   /** True where a note about another project's chat offers to open it in a new tab (`t`). */
   canTab?: true
+  /** True for a moment once its command is on the clipboard: the copy key reads `copied`. */
+  isCopied?: true
 }
 
 /**
