@@ -1,7 +1,7 @@
 {
   "name": "pulse",
-  "version": "0.14.0",
-  "description": "A compact markdown status board for multi-step work (what is done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents and workflow runs out (a swarm folded by type, capped so the board stays in view), the worktrees in use and every chat, each marked here, open elsewhere or ended, to switch this terminal to, or, for another project's chat inside cmux, to open in a new tab, or to copy its resume command with one key. /pulse prints or refreshes the board; /pulse --open, --min, --hide, --all, --answer <n>, --switch <n or id>, --tab <n or id>, --copy <n or id> and --new work the pane at once, with no model turn. Where the pane cannot run (managed settings that keep its hooks off, or a Claude Code before 2.1.332), /pulse still prints the board in the chat. One record per chat is kept in ~/.claude/pulse/sessions/<session id>.json for a board app, with what the pane shows as sections, and beside it the chat's events (turns, questions, agents, PRs, compactions) with their times. Watches; acts only on your own press or command, and ends another chat's process only after your yes.",
+  "version": "0.15.0",
+  "description": "A compact markdown status board for multi-step work (what is done, running, blocked, and the one thing that needs you), printed by /pulse, plus the cockpit: a live row above the prompt and a pane, open by default, with the board, its question's answers as buttons, the agents and workflow runs out (a swarm folded by type, capped so the board stays in view), the worktrees in use and every chat, each marked here, open elsewhere or ended, to switch this terminal to, or, for another project's chat inside cmux, to open in a new tab, or to copy its resume command with one key, and a handoff with one key: the model writes this chat's note, and a new chat starts here with a starter prompt that points to it. /pulse prints or refreshes the board; /pulse --open, --min, --hide, --all, --answer <n>, --switch <n or id>, --tab <n or id>, --copy <n or id> and --new work the pane at once, with no model turn, and --handoff with the one turn that writes the note. Where the pane cannot run (managed settings that keep its hooks off, or a Claude Code before 2.1.332), /pulse still prints the board in the chat. One record per chat is kept in ~/.claude/pulse/sessions/<session id>.json for a board app, with what the pane shows as sections, and beside it the chat's events (turns, questions, agents, PRs, compactions) with their times. Watches; acts only on your own press or command, and ends another chat's process only after your yes.",
   "author": {
     "name": "Staz Christodoulakis",
     "url": "https://staz.ai"
@@ -16,6 +16,12 @@
       "title": "Open the pane on its own",
       "description": "Open the cockpit pane once in each chat as it starts. Off, it opens only on /pulse --open.",
       "default": true
+    },
+    "handoffPrompt": {
+      "type": "string",
+      "title": "Starter prompt after a handoff",
+      "description": "What a handoff puts in the new chat's prompt box. {note} stands for the handoff note's path; with no {note}, the path goes after it.",
+      "default": "Continue from {note}"
     }
   }
 }

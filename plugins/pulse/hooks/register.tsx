@@ -8,6 +8,7 @@ import type {
   Board,
   Chat,
   Chats,
+  Handoff,
   Live,
   LiveChats,
   Panel,
@@ -30,6 +31,7 @@ import { ROOMY, allOf, askedOf, bandOf, chatOf, fit, labelOf, offered, paneOf, r
 import type { Action, Answered, Line, Span } from './lines'
 import { RECENT_MS, agentEnded, isRecent, launched, noticesOf, runEnded, runsOf, spawned, stillOut, swarmOf } from './swarm'
 import type { Task } from './swarm'
+import { notePathOf, noteIn, seed, starterOf } from './handoff'
 import { folderOf, isCopyable, liveOf, nameOf as chatName, pickBy, picksOf, resumeOf, runningOf, tabOf, terminalOf, unendableOf } from './switch'
 import type { Pick } from './switch'
 
@@ -74,9 +76,15 @@ const USAGE = 'Usage: /cockpit, or /cockpit answer <number or answer>'
 const ANSWERS = /^\s*answer(?:\s+(.*?))?\s*$/i
 // `/pulse --open`, `--min`, `--hide`, `--all`, `--answer <which>`: the pane's
 // controls. Only a line that is one of these whole is the pane's.
-const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--tab|--copy|--new)(?:\s+(.*?))?\s*$/i
+const FLAGS = /^\s*(--open|--min|--minimize|--hide|--all|--answer|--switch|--tab|--copy|--new|--handoff)(?:\s+(.*?))?\s*$/i
 const FLAG_USAGE =
-  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, --copy <number or chat id>, or --new; /pulse alone prints the board.'
+  'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, --copy <number or chat id>, --new, or --handoff; /pulse alone prints the board.'
+// What the skill is run with once a handoff is under way: its turn writes the
+// note. `--handoff` itself reaches the skill only where this mod is not running,
+// and `--handoff-note` typed by hand has its note written and nothing saved.
+const HANDOFF_ARGS = '--handoff-note'
+// What the pane says while the note is written.
+const WRITING = 'Writing the handoff note…'
 // The fewest cells a drawing is sized to, whatever the surface says it has.
 const NARROW = 20
 // The band the pane's head sits on: the theme's own fill for the person's
@@ -253,6 +261,12 @@ const live = atom({ plugin: 'pulse', key: 'live' } as const, null as LiveChats |
 const switching = atom({ plugin: 'pulse', key: 'switching' } as const, null as Switching | null, {
   shape: 'switching-1',
 })
+// The handoff under way: the note asked for, and the turn that writes it.
+const handoff = atom({ plugin: 'pulse', key: 'handoff' } as const, null as Handoff | null, {
+  shape: 'handoff-1',
+})
+// The starter prompt the person set for a new chat after a handoff (the `handoffPrompt` option).
+let starterTemplate: unknown
 // The number the next refresh press takes.
 let presses = 0
 // This mod's prompts on their way in now (`submitAs`).
@@ -1535,7 +1549,7 @@ const until = async ($: EngineInterface, isDone: () => Promise<boolean>) => {
 /** What a switch would do, as it stands now: say why not, ask first, or go. */
 type Plan =
   | { kind: 'note'; text: string; command?: string; target?: string; canTab?: true }
-  | { kind: 'ask' | 'go'; text: string; target?: Pick; pid?: number; isTurn: boolean; key: string; isTab?: true }
+  | { kind: 'ask' | 'go'; text: string; target?: Pick; pid?: number; isTurn: boolean; key: string; isTab?: true; isHandoff?: true }
 
 /** The terminal this chat runs in, where pulse can open a tab in it: cmux, by this process's own environment. */
 const terminalNow = async ($: EngineInterface) => {
@@ -1637,13 +1651,24 @@ const awayOf = async (
  * open in another process asks first, naming what would end with it. Leaving
  * this chat is free while nothing runs in it, and asks first otherwise.
  */
-const planOf = async ($: EngineInterface, target: string | undefined, { isTab = false } = {}): Promise<Plan> => {
+const planOf = async ($: EngineInterface, target: string | undefined, { isTab = false, isHandoff = false } = {}): Promise<Plan> => {
   const sessionId = await $.session.id()
   const here = await hereNow($, sessionId)
   const leaving = runningOf(here)
   // The turn a question names is that very turn: a yes never stops a later one.
   const turnKey = here.isTurn && turnNow?.sessionId === sessionId ? turnNow.turnId : ''
   const leaves = leaving === '' ? '' : ` This chat has ${leaving} running; leaving it may stop them.`
+  if (target === undefined && isHandoff) {
+    return leaving === ''
+      ? { kind: 'go', text: WRITING, isTurn: false, key: 'handoff', isHandoff: true }
+      : {
+          kind: 'ask',
+          text: `Write a handoff note and start a new chat here?${leaves}`,
+          isTurn: here.isTurn,
+          key: `handoff\n${leaving}\n${turnKey}`,
+          isHandoff: true,
+        }
+  }
   if (target === undefined) {
     return leaving === ''
       ? { kind: 'go', text: 'Starting a new chat…', isTurn: false, key: 'new' }
@@ -1745,7 +1770,7 @@ const goTo = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go'
   if (isGoing) return 'A switch is under way.'
   isGoing = true
   try {
-    return await going($, plan)
+    return await (plan.isHandoff === true ? handingOff($, plan) : going($, plan))
   } finally {
     isGoing = false
   }
@@ -1913,16 +1938,20 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
  * or says why not, and answers in one line. A second `/pulse --switch` for
  * the chat a question on screen is about is a yes to it (`isAgain`).
  */
-const choose = async ($: EngineInterface, target: string | undefined, { isAgain = false, isHeld = false, isTab = false } = {}) => {
+const choose = async (
+  $: EngineInterface,
+  target: string | undefined,
+  { isAgain = false, isHeld = false, isTab = false, isHandoff = false } = {},
+) => {
   const sessionId = await $.session.id()
   const was = await read($, switching)
   if (isGoing) return 'A switch is under way.'
   // The command again is the yes only to a question put in the last two minutes: an older one is asked anew.
   const isFresh = was?.at !== undefined && (await $.clock.now()) - was.at < ASKED_MS
   // `--tab` again is the yes to its own question, and to a switch's where the chat is this project's, which loads here.
-  const isSame = was?.target === target && (isTab || was?.isTab !== true)
+  const isSame = was?.target === target && (isTab || was?.isTab !== true) && (was?.isHandoff === true) === isHandoff
   if (isAgain && isFresh && was?.from === sessionId && was.step === 'asked' && isSame) return confirm($, { isHeld })
-  const plan = await planOf($, target, { isTab })
+  const plan = await planOf($, target, { isTab, isHandoff })
   if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command, plan)
   if (plan.kind === 'ask') {
     askedKey = plan.key
@@ -1935,6 +1964,7 @@ const choose = async ($: EngineInterface, target: string | undefined, { isAgain 
       ...(target === undefined ? {} : { target }),
       ...(plan.pid === undefined ? {} : { pid: plan.pid }),
       ...(plan.isTab === true ? { isTab: true as const } : {}),
+      ...(plan.isHandoff === true ? { isHandoff: true as const } : {}),
     }))
 
     return plan.text
@@ -1956,6 +1986,8 @@ const later = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
     if (said !== undefined && was?.step === 'note') $.ui.toast(said.replaceAll('\n', ' '))
   })
 
+  // A handoff says what it does now: its question is about leaving, and the note comes first.
+  if (plan.isHandoff === true) return plan.kind === 'ask' ? `Going ahead: ${WRITING}` : WRITING
   // A question's status line, or its one line with the question taken off.
   const [status = '', ...more] = plan.text.split('\n')
 
@@ -1967,7 +1999,7 @@ const confirm = async ($: EngineInterface, { isHeld = false } = {}) => {
   const sessionId = await $.session.id()
   const was = await read($, switching)
   if (was?.from !== sessionId || was.step !== 'asked') return 'Nothing to say yes to.'
-  const plan = await planOf($, was.target, { isTab: was.isTab === true })
+  const plan = await planOf($, was.target, { isTab: was.isTab === true, isHandoff: was.isHandoff === true })
   if (plan.kind === 'note') return noteOf($, sessionId, plan.text, plan.command, plan)
   if (plan.kind === 'ask' && (plan.key !== askedKey || plan.pid !== was.pid)) {
     askedKey = plan.key
@@ -2050,6 +2082,177 @@ const copied = async ($: EngineInterface, was: Switching, isCopied: boolean) => 
   )
 
   return true
+}
+
+/** The handoff under way in this chat, where one is: asked for in the last two minutes, or its note's turn started. */
+const handoffNow = async ($: EngineInterface) => {
+  const [held, sessionId, now, isTurn] = await Promise.all([read($, handoff), $.session.id(), $.clock.now(), read($, isWorking)])
+  if (held?.sessionId !== sessionId) return undefined
+  // A note's turn is under way only while a turn runs: one whose end was missed holds nothing up.
+  if (held.turnId !== undefined) return isTurn ? held : undefined
+
+  return now - held.at < ASKED_MS ? held : undefined
+}
+
+/**
+ * This chat's workflow runs running now, each by every id it is known by: a
+ * run may learn its run id after its task's, so one id alone would read as
+ * another run.
+ */
+const runsOutNow = async ($: EngineInterface, sessionId: string) => {
+  const flows = await read($, runs)
+
+  return flows?.sessionId === sessionId
+    ? flows.rows
+        .filter(run => run.status === 'running')
+        .map(run => [run.runId, run.taskId, run.toolUseId].filter((id): id is string => typeof id === 'string' && id !== ''))
+    : []
+}
+
+/** Whether a run is out now that was not when the person said to leave: more of them, or one known by none of the ids they had. */
+const isNewRun = (now: readonly string[][], was: readonly string[]) =>
+  now.length > new Set(was).size || now.some(ids => ids.length > 0 && !ids.some(id => was.includes(id)))
+
+/** Whether `now` holds an agent `was` did not: more of them, or one by an id `was` lacks (one ending as another starts). */
+const isMoreOf = (now: readonly string[], was: readonly string[]) => now.length > was.length || now.some(id => !was.includes(id))
+
+/** The agents out in this chat now, by id. */
+const agentsOutNow = async ($: EngineInterface) =>
+  (await $.agent.list().catch(() => [] as AgentInfo[]))
+    .filter(one => OUT.has((one as { status?: string }).status ?? ''))
+    .map(one => String((one as { id?: unknown }).id ?? ''))
+
+/**
+ * The person's handoff (`h`, or `/pulse --handoff`): this chat's note, then a
+ * new chat here. Free while nothing runs in this chat; with a turn, subagents,
+ * background shells or workflow runs going it asks first, as a switch does,
+ * and the same command again (or `y`) is the yes.
+ */
+const handOff = async ($: EngineInterface, { isHeld = false } = {}) => {
+  if (isGoing) return 'A switch is under way.'
+  if ((await handoffNow($)) !== undefined) return 'A handoff is under way: its note is being written.'
+
+  return asked($, await choose($, undefined, { isAgain: isHeld, isHeld, isHandoff: true }), undefined)
+}
+
+/**
+ * Asks for this chat's handoff note, once a yes was given where one was
+ * needed. Stops this chat's turn where the person was asked about it, then
+ * runs the skill as `/pulse --handoff-note`: the turn that runs it writes the
+ * note, and its end (`handedOff`) saves it and starts the new chat.
+ */
+const handingOff = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
+  const from = await $.session.id()
+  const say = (text: string) => noteOf($, from, text)
+  // A note, not a step under way: it has its `ok`, so it never outstays a handoff that lapses.
+  await update($, switching, () => ({ from, step: 'note' as const, text: WRITING, isHandoff: true as const }))
+  try {
+    const [home, info] = await Promise.all([$.env.get('HOME'), $.session.info()])
+    if (info.isHosted === true || notePathOf(home, from) === undefined) return await say('Pulse keeps no handoff note for this chat: no handoff.')
+    if (await isWaiting($)) return await say('Something here waits on you (a prompt or a dialog): answer it, then hand off.')
+    if (await read($, isWorking)) {
+      // A turn nobody was asked about is not stopped.
+      if (!plan.isTurn) return await say('A turn started here: no handoff.')
+      const turn = turnNow?.sessionId === from ? turnNow.turnId : undefined
+      if (turn === undefined) return await say('A turn is running here: stop it (Esc), then hand off.')
+      await $.turn.abort({ turnId: turn }).catch(() => undefined)
+      if (!(await until($, async () => !(await read($, isWorking))))) return await say('The turn here did not stop: no handoff.')
+    }
+    if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: no handoff.')
+    // What runs here as the note is asked for: the new chat starts only while no more does.
+    const [agentIds, runIds] = await Promise.all([agentsOutNow($), runsOutNow($, from)])
+    const at = await $.clock.now()
+    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells: shellsOf(from), runIds: runIds.flat() }))
+    // Not waited for: it resolves as the skill's turn goes, which this switch does not hold.
+    void $.command.run({ command: SKILL_COMMAND, args: HANDOFF_ARGS }).catch(async () => {
+      await update($, handoff, was => (was?.sessionId === from && was.at === at ? null : was))
+      const text = 'Could not ask for the handoff note: no handoff.'
+      await noteOf($, from, text)
+      $.ui.toast(text)
+    })
+
+    return WRITING
+  } catch (error) {
+    return await say(`No handoff: ${error instanceof Error ? error.message : String(error)}.`)
+  }
+}
+
+/** Saves a handoff note: written beside its place, then moved there, as the events file is. */
+const saveNote = async ($: EngineInterface, path: string, note: string) => {
+  const beside = `${path}.tmp`
+  await $.fs.write(beside, note)
+  await Promise.resolve()
+    .then(() => $.fs.rename(beside, path))
+    .catch(async () => {
+      await $.fs.write(path, note)
+      await $.fs.remove(beside).catch(() => undefined)
+    })
+}
+
+/**
+ * The end of the turn that wrote a handoff's note. Saves the note, and only
+ * once it is on disk and not empty, and nothing more runs here than when the
+ * person said to leave, starts a new chat here (`newChat`: the engine's new
+ * chat, or where it refuses that, `{ messages: [] }`, a clear),
+ * then puts the starter prompt in its prompt box, or, where the box does not
+ * take it, on the clipboard. Anything short of that leaves this chat as it is
+ * and says why, in the pane and a toast.
+ */
+const handedOff = async ($: EngineInterface, was: Handoff, reason: string, answer: string) => {
+  const tell = async (text: string) => {
+    // Never over a switch's question, step or note the person started since: the toast alone says it.
+    const now = await read($, switching)
+    if (now === null || now.isHandoff === true) await noteOf($, was.sessionId, text)
+    $.ui.toast(text.replaceAll('\n', ' '))
+  }
+  await handingOver($, was, reason, answer, tell).catch((error: unknown) =>
+    tell(`Not handed off: ${error instanceof Error ? error.message : String(error)}.`),
+  )
+}
+
+/** `handedOff`'s work, each way it stops short said through `tell`. */
+const handingOver = async (
+  $: EngineInterface,
+  was: Handoff,
+  reason: string,
+  answer: string,
+  tell: (text: string) => Promise<void>,
+) => {
+  const from = was.sessionId
+  if ((await $.session.id()) !== from) return
+  if (reason !== 'answer') return tell(`Handoff stopped: its turn ended before the note (${reason}). Still here.`)
+  const path = notePathOf(await $.env.get('HOME'), from)
+  const note = noteIn(answer)
+  if (path === undefined || note === undefined) return tell('No handoff note came back: still here.')
+  const saved = await saveNote($, path, note)
+    .then(() => $.fs.read(path))
+    .catch(() => '')
+  if (saved.trim() === '') return tell(`Could not save the handoff note to ${path}: still here.`)
+  const kept = `The note is at ${path}.`
+  if (await isWaiting($)) return tell(`Something here waits on you (a prompt or a dialog): still here. ${kept}`)
+  const [here, agentIds, runIds] = await Promise.all([hereNow($, from), agentsOutNow($), runsOutNow($, from)])
+  if (here.isTurn) return tell(`A turn started here: still here. ${kept}`)
+  // Work out now that was not out when the person said to leave: agents and workflow runs by id
+  // (one ending as another starts included), background shells by count, as the session names none.
+  if (isMoreOf(agentIds, was.agentIds) || isNewRun(runIds, was.runIds) || here.shells > was.shells) {
+    return tell(`${runningOf({ ...here, isTurn: false })} running here now: still here. ${kept} /pulse --handoff asks again.`)
+  }
+  if ((await $.session.id()) !== from) return
+  const loaded = await newChat($).catch((error: unknown) => ({ skip: error instanceof Error ? error.message : String(error) }))
+  if (loaded.skip !== undefined) return tell(`Not handed off: ${loaded.skip}. ${kept}`)
+  await update($, switching, () => null)
+  await update($, panel, () => 'board' as const)
+  // The chat now here has no start of its own: its record is written now.
+  await record($).catch(() => undefined)
+  const starter = starterOf(starterTemplate, path)
+  const seeded = await seed($, starter, text => copyOf($, text))
+  $.ui.toast(
+    seeded === 'filled'
+      ? 'Handed off: the starter is in the prompt. Enter sends it.'
+      : seeded === 'copied'
+        ? 'starter copied — paste to continue'
+        : `Handed off. Paste this to continue: ${starter}`,
+  )
 }
 
 /**
@@ -2664,6 +2867,8 @@ const styleOf = ({ color, isDim, isBold }: Span) => ({
 export const register: Register = (on, options) => {
   // The `openPane` option: on unless the person turned it off in /config.
   isAutoOpen = (options as { openPane?: unknown } | undefined)?.openPane !== false
+  // The `handoffPrompt` option: the new chat's starter after a handoff.
+  starterTemplate = (options as { handoffPrompt?: unknown } | undefined)?.handoffPrompt
   // The process starting, or this mod loading: a chat opened here has its
   // record before its first turn. One begun by /clear gets it as its first
   // turn starts.
@@ -2716,6 +2921,8 @@ export const register: Register = (on, options) => {
     if (state?.status === 'idle') {
       await update($, isWorking, () => false).catch(() => undefined)
       await update($, refreshing, () => null).catch(() => undefined)
+      // A note's turn whose end this mod missed has ended: no handoff is under way.
+      await update($, handoff, was => (was?.turnId === undefined ? was : null)).catch(() => undefined)
     }
     // The engine's `busy` is not read as a main turn: background agents keep
     // it up too, and a flag set from it would hold every answer back.
@@ -2757,6 +2964,8 @@ export const register: Register = (on, options) => {
       await update($, asking, () => null)
       await update($, refreshing, () => null)
     }
+    // A chat that ends has no handoff of its own under way any more.
+    if (ENDS.includes(e.reason)) await update($, handoff, was => (was?.sessionId === e.sessionId ? null : was)).catch(() => undefined)
     if (ENDS.includes(e.reason)) await end($, e.sessionId)
     // This mod alone turned off: its pane is drawn by nothing from now on.
     else if (e.reason === 'unload') {
@@ -2839,6 +3048,7 @@ export const register: Register = (on, options) => {
     }
     if (name === '--copy') return { text: rest === undefined ? FLAG_USAGE : await copyTo($, rest, { isHere: e.origin.kind === 'composer' }) }
     if (rest !== undefined) return { text: FLAG_USAGE }
+    if (name === '--handoff') return { text: await handOff($, { isHeld: true }) }
     if (name === '--new') return { text: await asked($, await choose($, undefined, { isAgain: true, isHeld: true }), undefined) }
     // The person has the pane in hand: it is not opened on its own after this.
     await settle($).catch(() => undefined)
@@ -2884,6 +3094,13 @@ export const register: Register = (on, options) => {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
       void queued($).catch(() => undefined)
+    }
+    // The skill's run for a handoff's note is in: the turn it starts (inside `next`) writes the note.
+    if (e.command?.name === SKILL_COMMAND && e.command.args.trim() === HANDOFF_ARGS) {
+      const held = await handoffNow($).catch(() => undefined)
+      if (held !== undefined && held.turnId === undefined) {
+        await update($, handoff, was => (was?.sessionId === held.sessionId && was.at === held.at ? { ...was, isSubmitted: true as const } : was))
+      }
     }
     const done = await next(e)
     // A prompt in, not a command's, has had its turn started (`turn.start`
@@ -3174,6 +3391,11 @@ export const register: Register = (on, options) => {
       turnNow = { sessionId: await $.session.id(), turnId: e.turnId }
       tell($, async () => ({ type: 'turn.start', ...snapshotOf(await usageNow($)) }))
       await update($, isWorking, () => true)
+      // The turn the skill's run for a handoff's note starts is the one that writes it: never one a notice started first.
+      const held = await handoffNow($)
+      if (held !== undefined && held.turnId === undefined && held.isSubmitted === true) {
+        await update($, handoff, was => (was?.sessionId === held.sessionId && was.at === held.at ? { ...was, turnId: e.turnId } : was))
+      }
       await record($, 'working')
       // A pane that no surface drew at the start is shown once one does.
       await autoOpen($).catch(() => undefined)
@@ -3227,6 +3449,13 @@ export const register: Register = (on, options) => {
     }))
     await update($, isWorking, () => false)
     await update($, refreshing, () => null)
+    // The turn that wrote a handoff's note: once this end has passed (and this chat reads as idle), the note is saved and the new chat started.
+    const held = await read($, handoff)
+    if (held !== null && held.turnId === e.turnId) {
+      await update($, handoff, () => null)
+      const { answer } = e
+      $.clock.after(0, () => void handedOff($, held, reason, isText(answer) ? answer : '').catch(() => undefined))
+    }
     // Why a press sent nothing was about the turn that just ended.
     await update($, answered, was => {
       if (was?.note === undefined) return was
@@ -3432,7 +3661,7 @@ export const register: Register = (on, options) => {
       // room is.
       // The all-chats view keeps its way back however narrow the pane.
       const isWhole = !isCompact && e.props.placement !== 'widget'
-      const band = bandOf(line, room, room >= ROOMY || isAll, isWhole, isWhole && !isAll)
+      const band = bandOf(line, room, room >= ROOMY || isAll, isWhole, isWhole && !isAll, isWhole)
       const refreshLabel = band.refresh === 'full' ? 'refresh' : '↻'
 
       return (
@@ -3461,6 +3690,20 @@ export const register: Register = (on, options) => {
                     onPress={async () => refreshBoard($)}
                   />
                 ))}
+              {band.handoff !== 'none' && (
+                <Button
+                  key="handoff"
+                  label={band.handoff === 'full' ? 'handoff' : '↪'}
+                  hotkey="h"
+                  plain
+                  dimColor
+                  onPress={async () => {
+                    const said = await handOff($)
+                    // A question is in the pane, with its keys; anything else is said where it can be seen.
+                    if ((await read($, switching))?.step !== 'asked') $.ui.toast(said.split('\n')[0])
+                  }}
+                />
+              )}
               {band.all !== 'none' && (
                 <Button
                   key="all"

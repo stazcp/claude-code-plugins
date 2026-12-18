@@ -69,7 +69,7 @@ export const rowOn = async (
 }
 
 // The band's own controls, which are not read as part of a line.
-const CONTROLS = new Set(['size', 'all', 'refresh'])
+const CONTROLS = new Set(['size', 'all', 'refresh', 'handoff'])
 
 type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
 

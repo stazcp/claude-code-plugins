@@ -88,7 +88,7 @@ test('a flag with words after it is told how the flags go', CLOSED, async ($, on
   const { panes } = host($, on, REPO)
   await $.session.start(START)
   const usage =
-    'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, --copy <number or chat id>, or --new; /pulse alone prints the board.'
+    'Usage: /pulse --open, --min, --hide, --all, --answer <number or answer>, --switch <number or chat id>, --tab <number or chat id>, --copy <number or chat id>, --new, or --handoff; /pulse alone prints the board.'
   expect(await pulseCommand($, '--hide now')).toBe(usage)
   expect(await pulseCommand($, '--answer')).toBe(usage)
   expect([...panes]).toEqual([])
@@ -103,7 +103,7 @@ test('--all shows every chat in the pane, and again goes back', CLOSED, async ($
 
   expect(await pulseCommand($, '--all')).toBe('Cockpit shows every chat. /pulse --all again for this one.')
   expect([...panes]).toEqual(['cockpit'])
-  expect((await paneOn($)).all).toBe('this chat')
+  expect((await paneOn($, { bodyColumns: 100 })).all).toBe('this chat')
   expect(await pulseCommand($, '--all')).toBe("Cockpit shows this chat's board.")
   // Its own button says it can go to every chat again, in the room it has.
   expect((await paneOn($)).all).toMatch(/^all/)
@@ -151,7 +151,8 @@ test('on a Claude Code older than 2.1.332 the cockpit stays off, and the flags g
   await $.turn.complete(TURN)
   await clock.settle()
   expect(await pulseCommand($, '--open')).toBe(SKILL_RAN)
-  expect(ran).toEqual(['--open'])
+  expect(await pulseCommand($, '--handoff')).toBe(SKILL_RAN)
+  expect(ran).toEqual(['--open', '--handoff'])
   expect(commands).toEqual([])
   expect([...panes]).toEqual([])
   expect(await rowOn($)).toBe('')
