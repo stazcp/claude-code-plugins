@@ -2001,11 +2001,14 @@ const COPIED_MS = 2000
 /**
  * Puts a resume command on the clipboard of the surface asked from: the
  * engine's copy (a terminal's clipboard tool or OSC 52), and where a terminal
- * reports it found none, macOS's `pbcopy`. False where neither took it.
+ * reports it found no clipboard (`no-clipboard`, not a refusal), macOS's
+ * `pbcopy`. False where neither took it.
  */
 const copyOf = async ($: EngineInterface, text: string, surface?: Parameters<typeof $.ui.copy>[0]['surface']) => {
   const said = await $.ui.copy({ text, ...(surface === undefined ? {} : { surface }) }).catch(() => undefined)
   if (said?.isCopied === true) return true
+  // Only where the terminal found no clipboard: a copy a hook refused, or one with no surface, stays refused.
+  if (said?.reason !== 'no-clipboard') return false
   // Never this machine's clipboard for a press from another device.
   const on = surface ?? (await $.session.surfaces().catch(() => [] as string[]))[0]
   if (on !== 'terminal') return false
@@ -2023,7 +2026,8 @@ const copied = async ($: EngineInterface, was: Switching, isCopied: boolean) => 
   const isSame = (held: Switching | null): held is Switching => held?.from === was.from && held.step === 'note' && held.command === was.command
   if (!isCopied) {
     const { isCopied: _, ...rest } = was
-    const text = `${was.text.split('\n')[0]}\nCouldn't copy it here: select it below.`
+    // The note's warning stays: it matters most to a command run by hand.
+    const text = `${was.text.replace(/\n?Couldn't copy it here: select it below\.$/, '')}\nCouldn't copy it here: select it below.`
     await update($, switching, held => (isSame(held) ? { ...rest, text } : held))
 
     return false
@@ -2568,20 +2572,30 @@ const pickedBy = async ($: EngineInterface, said: string): Promise<Pick | string
  * `copied` for a moment. Where it can't be copied, the answer carries the
  * command to select instead. Nothing is switched, opened or ended.
  */
-const copyTo = async ($: EngineInterface, said: string) => {
+const copyTo = async ($: EngineInterface, said: string, { isHere = true } = {}) => {
   if (isGoing) return 'A switch is under way.'
   const found = await pickedBy($, said)
   if (typeof found === 'string') return found
   const plan = await planOf($, found.chat.sessionId)
   if (plan.kind !== 'note') return `Nothing to copy: "${chatName(found.chat)}" is this project's, and /pulse --switch ${said.trim()} resumes it here.`
+  const { command } = plan
+  if (!isCopyable(command)) {
+    return command === undefined ? `Nothing to copy.\n${plan.text}` : `Can't copy this one safely: select it instead.\n${plan.text}\n${command}`
+  }
+  // Typed on another device, this machine's clipboard is not the one meant: the command is given to select.
+  if (!isHere) return `Not copied from another device: select it instead.\n${plan.text}\n${command}`
   const sessionId = await $.session.id()
-  const answer = await noteOf($, sessionId, plan.text, plan.command, plan)
-  await showAll($)
-  if (!isCopyable(plan.command)) return plan.command === undefined ? `Nothing to copy.\n${answer}` : `Can't copy this one safely: select it instead.\n${answer}`
   const was = await read($, switching)
-  if (was === null || !(await copied($, was, await copyOf($, plan.command)))) return `Couldn't copy it here: select it instead.\n${plan.command}`
+  // A question on screen stays: the command is copied, and the pane is left as it is.
+  if (was?.from === sessionId && was.step !== 'note') {
+    return (await copyOf($, command)) ? `Copied: ${command}` : `Couldn't copy it here: select it instead.\n${command}`
+  }
+  await noteOf($, sessionId, plan.text, command, plan)
+  await showAll($)
+  const shown = await read($, switching)
+  if (shown === null || !(await copied($, shown, await copyOf($, command)))) return `Couldn't copy it here: select it instead.\n${command}`
 
-  return `Copied: ${plan.command}`
+  return `Copied: ${command}`
 }
 
 /** Shows the pane whole on every chat, where the switcher's question or note stands. */
@@ -2816,7 +2830,7 @@ export const register: Register = (on, options) => {
 
       return { text: await switchTo($, rest, { isTab: name === '--tab' }) }
     }
-    if (name === '--copy') return { text: rest === undefined ? FLAG_USAGE : await copyTo($, rest) }
+    if (name === '--copy') return { text: rest === undefined ? FLAG_USAGE : await copyTo($, rest, { isHere: e.origin.kind === 'composer' }) }
     if (rest !== undefined) return { text: FLAG_USAGE }
     if (name === '--new') return { text: await asked($, await choose($, undefined, { isAgain: true, isHeld: true }), undefined) }
     // The person has the pane in hand: it is not opened on its own after this.

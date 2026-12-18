@@ -168,12 +168,51 @@ test('where the terminal’s copy takes nothing, pbcopy takes the command; where
 })
 
 test('a press from another surface whose copy takes nothing never writes this machine’s clipboard', CLOSED, async ($, on) => {
-  const { piped, copiedOn } = seeded($, on, { copyRefused: 'unanswered' })
+  const { piped, copiedOn } = seeded($, on, { copyRefused: 'no-clipboard' })
   await $.session.start(START)
   const ui = await allChats($, 'desktop')
   await ui.press({ key: `chat-${AWAY}` })
   await ui.press({ key: 'switch-copy' })
   expect(copiedOn).toEqual(['desktop'])
   expect(piped).toEqual([])
+  await ui.unmount()
+})
+
+test('a copy refused, not short of a clipboard, is never written past by pbcopy', CLOSED, async ($, on) => {
+  const { piped } = seeded($, on, { copyRefused: 'refused' })
+  await $.session.start(START)
+  expect(await pulse($, `--copy ${AWAY}`)).toBe(`Couldn't copy it here: select it instead.\n${AWAY_COMMAND}`)
+  expect(piped).toEqual([])
+})
+
+test('a copy that fails keeps the note’s warning above the command to select', CLOSED, async ($, on) => {
+  const { world } = seeded($, on, { copyRefused: 'no-clipboard', isPbcopyMissing: true })
+  world.live = [...(world.live ?? []), { sessionId: AWAY, pid: 777, status: 'idle', kind: 'interactive' }]
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${AWAY}` })
+  await ui.press({ key: 'switch-copy' })
+  await ui.press({ key: 'switch-copy' })
+  expect((await body($, ui)).slice(0, 4)).toEqual([
+    'Billing · other project · open in process 777',
+    't ends it there and opens it in a new tab.',
+    "Couldn't copy it here: select it below.",
+    '',
+  ])
+  await ui.unmount()
+})
+
+test('/pulse --copy leaves a question on screen as it is, and copies nothing typed on another device', CLOSED, async ($, on) => {
+  const { copied } = seeded($, on, { agents: ['running'] })
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: 'switch-new' })
+  const asked = (await body($, ui))[0]
+  expect(asked).toMatch(/^Start a new chat here\?/)
+  expect(await pulse($, `--copy ${AWAY}`)).toBe(`Copied: ${AWAY_COMMAND}`)
+  expect((await body($, ui))[0]).toBe(asked)
+  const bridged = await $.command.run({ command: 'pulse:pulse', args: `--copy ${AWAY}`, ...RUN, origin: { kind: 'bridge' } as never }).then(ran => ran.text)
+  expect(bridged).toBe(`Not copied from another device: select it instead.\nBilling · other project\n${AWAY_COMMAND}`)
+  expect(copied).toEqual([AWAY_COMMAND])
   await ui.unmount()
 })

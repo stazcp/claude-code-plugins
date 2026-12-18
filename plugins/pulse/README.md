@@ -336,8 +336,11 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   takes it, the note says to select the command by hand. It copies only
   what `resumeOf` makes: a UUID-shaped id and a folder with no backslash,
   quote or control character; any other command stays shown, with no `c`.
-  `--copy` copies nothing for a chat of this project (it loads here, with
-  `/pulse --switch`) or for one with no command shown.
+  `--copy` copies nothing for a chat this terminal loads (`/pulse --switch`),
+  for one with no command shown, or when typed on another device (it answers
+  with the command to select instead). With a yes-or-no question in the pane,
+  `--copy` copies and leaves the question as it is. pbcopy runs only where
+  Claude Code reports the terminal has no clipboard, never past a refusal.
 - **Another project's chat in a new tab.** Inside cmux, that note also
   offers `t: new tab`, and `/pulse --tab <n>` (or the chat's id) does the same with no
   model turn: pulse opens a new tab in this chat's cmux workspace, in the
