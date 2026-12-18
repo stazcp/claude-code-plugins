@@ -322,14 +322,17 @@ export type Switching = {
 
 /**
  * A handoff under way: the chat whose note the model is writing, when it was
- * asked for, the turn that writes it once that turn starts, and what was
- * running here when the person said to leave it (none, unless they were asked).
+ * asked for, whether the skill's run for it has been submitted, the turn that
+ * run started, and what was running here when the person said to leave it
+ * (nothing, unless they were asked): the agents out by id, and the background
+ * shells and workflow runs by count.
  */
 export type Handoff = {
   sessionId: string
   at: number
+  isSubmitted?: true
   turnId?: string
-  agents: number
+  agentIds: string[]
   shells: number
   workflows: number
 }

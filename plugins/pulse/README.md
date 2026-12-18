@@ -419,7 +419,8 @@ with a note and carries on in a new one here:
 3. It puts the starter prompt in the new chat's prompt box, for you to
    send with Enter: `Continue from <note path>` by default. Where the box
    takes nothing, pulse copies it instead (the same copy as `c`, `pbcopy`
-   behind it) and says `starter copied — paste to continue`. Pulse could
+   behind it) and says `starter copied — paste to continue`; where neither
+   takes it, a toast shows the starter to copy by hand. Pulse could
    send the starter itself, but your press went on the note's turn, so it
    leaves the sending to you.
 
@@ -433,9 +434,10 @@ own in front, `/mycommand Continue from {note}`, runs as you send it.
   waits for `y` (or the command again); a yes stops the turn first.
 - **Never a new chat without a note.** A turn that ends any other way (you
   stop it, an error), an answer with no `# Handoff` heading or no `## Next`
-  step, or a note the disk does not take leaves you in this chat, and the
+  step (or one that says `none`), or a note the disk does not take leaves you in this chat, and the
   pane and a toast say why. So does more work starting here while the note
-  was written (another subagent, say), or a hook that vetoes the load; the
+  was written (another subagent, even one that starts as another ends, or
+  another background shell or workflow run), or a hook that vetoes the load; the
   note then stays where it was saved, for `/pulse --handoff` again.
 - One handoff at a time: `h` again while a note is written says so.
 - The note is one file per chat, replaced by the chat's next handoff, and

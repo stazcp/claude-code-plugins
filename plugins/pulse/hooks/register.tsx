@@ -2086,11 +2086,19 @@ const copied = async ($: EngineInterface, was: Switching, isCopied: boolean) => 
 
 /** The handoff under way in this chat, where one is: asked for in the last two minutes, or its note's turn started. */
 const handoffNow = async ($: EngineInterface) => {
-  const [held, sessionId, now] = await Promise.all([read($, handoff), $.session.id(), $.clock.now()])
+  const [held, sessionId, now, isTurn] = await Promise.all([read($, handoff), $.session.id(), $.clock.now(), read($, isWorking)])
   if (held?.sessionId !== sessionId) return undefined
+  // A note's turn is under way only while a turn runs: one whose end was missed holds nothing up.
+  if (held.turnId !== undefined) return isTurn ? held : undefined
 
-  return held.turnId !== undefined || now - held.at < ASKED_MS ? held : undefined
+  return now - held.at < ASKED_MS ? held : undefined
 }
+
+/** The agents out in this chat now, by id. */
+const agentsOutNow = async ($: EngineInterface) =>
+  (await $.agent.list().catch(() => [] as AgentInfo[]))
+    .filter(one => OUT.has((one as { status?: string }).status ?? ''))
+    .map(one => String((one as { id?: unknown }).id ?? ''))
 
 /**
  * The person's handoff (`h`, or `/pulse --handoff`): this chat's note, then a
@@ -2114,7 +2122,8 @@ const handOff = async ($: EngineInterface, { isHeld = false } = {}) => {
 const handingOff = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go' }>) => {
   const from = await $.session.id()
   const say = (text: string) => noteOf($, from, text)
-  await update($, switching, () => ({ from, step: 'going' as const, text: WRITING, isHandoff: true as const }))
+  // A note, not a step under way: it has its `ok`, so it never outstays a handoff that lapses.
+  await update($, switching, () => ({ from, step: 'note' as const, text: WRITING, isHandoff: true as const }))
   try {
     const [home, info] = await Promise.all([$.env.get('HOME'), $.session.info()])
     if (info.isHosted === true || notePathOf(home, from) === undefined) return await say('Pulse keeps no handoff note for this chat: no handoff.')
@@ -2129,9 +2138,9 @@ const handingOff = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' 
     }
     if ((await $.session.id()) !== from) return await say('This chat changed meanwhile: no handoff.')
     // What runs here as the note is asked for: the new chat starts only while no more does.
-    const { agents, shells, workflows } = await hereNow($, from)
+    const [{ shells, workflows }, agentIds] = await Promise.all([hereNow($, from), agentsOutNow($)])
     const at = await $.clock.now()
-    await update($, handoff, () => ({ sessionId: from, at, agents, shells, workflows }))
+    await update($, handoff, () => ({ sessionId: from, at, agentIds, shells, workflows }))
     // Not waited for: it resolves as the skill's turn goes, which this switch does not hold.
     void $.command.run({ command: SKILL_COMMAND, args: HANDOFF_ARGS }).catch(async () => {
       await update($, handoff, was => (was?.sessionId === from && was.at === at ? null : was))
@@ -2167,11 +2176,24 @@ const saveNote = async ($: EngineInterface, path: string, note: string) => {
  * and says why, in the pane and a toast.
  */
 const handedOff = async ($: EngineInterface, was: Handoff, reason: string, answer: string) => {
-  const from = was.sessionId
   const tell = async (text: string) => {
-    await noteOf($, from, text)
+    await noteOf($, was.sessionId, text)
     $.ui.toast(text.replaceAll('\n', ' '))
   }
+  await handingOver($, was, reason, answer, tell).catch((error: unknown) =>
+    tell(`Not handed off: ${error instanceof Error ? error.message : String(error)}.`),
+  )
+}
+
+/** `handedOff`'s work, each way it stops short said through `tell`. */
+const handingOver = async (
+  $: EngineInterface,
+  was: Handoff,
+  reason: string,
+  answer: string,
+  tell: (text: string) => Promise<void>,
+) => {
+  const from = was.sessionId
   if ((await $.session.id()) !== from) return
   if (reason !== 'answer') return tell(`Handoff stopped: its turn ended before the note (${reason}). Still here.`)
   const path = notePathOf(await $.env.get('HOME'), from)
@@ -2183,9 +2205,11 @@ const handedOff = async ($: EngineInterface, was: Handoff, reason: string, answe
   if (saved.trim() === '') return tell(`Could not save the handoff note to ${path}: still here.`)
   const kept = `The note is at ${path}.`
   if (await isWaiting($)) return tell(`Something here waits on you (a prompt or a dialog): still here. ${kept}`)
-  const here = await hereNow($, from)
+  const [here, agentIds] = await Promise.all([hereNow($, from), agentsOutNow($)])
   if (here.isTurn) return tell(`A turn started here: still here. ${kept}`)
-  if (here.agents > was.agents || here.shells > was.shells || here.workflows > was.workflows) {
+  // An agent out now that was not out when the person said to leave (one ending as another starts included).
+  const isNewAgent = agentIds.length > was.agentIds.length || agentIds.some(id => !was.agentIds.includes(id))
+  if (isNewAgent || here.shells > was.shells || here.workflows > was.workflows) {
     return tell(`${runningOf({ ...here, isTurn: false })} running here now: still here. ${kept} /pulse --handoff asks again.`)
   }
   if ((await $.session.id()) !== from) return
@@ -2872,6 +2896,8 @@ export const register: Register = (on, options) => {
     if (state?.status === 'idle') {
       await update($, isWorking, () => false).catch(() => undefined)
       await update($, refreshing, () => null).catch(() => undefined)
+      // A note's turn whose end this mod missed has ended: no handoff is under way.
+      await update($, handoff, was => (was?.turnId === undefined ? was : null)).catch(() => undefined)
     }
     // The engine's `busy` is not read as a main turn: background agents keep
     // it up too, and a flag set from it would hold every answer back.
@@ -3043,6 +3069,13 @@ export const register: Register = (on, options) => {
       await prompt($).catch(() => undefined)
       // The record on disk too, for a prompt that starts no turn of its own.
       void queued($).catch(() => undefined)
+    }
+    // The skill's run for a handoff's note is in: the turn it starts (inside `next`) writes the note.
+    if (e.command?.name === SKILL_COMMAND && e.command.args.trim() === HANDOFF_ARGS) {
+      const held = await handoffNow($).catch(() => undefined)
+      if (held !== undefined && held.turnId === undefined) {
+        await update($, handoff, was => (was?.sessionId === held.sessionId && was.at === held.at ? { ...was, isSubmitted: true as const } : was))
+      }
     }
     const done = await next(e)
     // A prompt in, not a command's, has had its turn started (`turn.start`
@@ -3333,9 +3366,9 @@ export const register: Register = (on, options) => {
       turnNow = { sessionId: await $.session.id(), turnId: e.turnId }
       tell($, async () => ({ type: 'turn.start', ...snapshotOf(await usageNow($)) }))
       await update($, isWorking, () => true)
-      // The first turn after a handoff's note was asked for is the one that writes it.
+      // The turn the skill's run for a handoff's note starts is the one that writes it: never one a notice started first.
       const held = await handoffNow($)
-      if (held !== undefined && held.turnId === undefined) {
+      if (held !== undefined && held.turnId === undefined && held.isSubmitted === true) {
         await update($, handoff, was => (was?.sessionId === held.sessionId && was.at === held.at ? { ...was, turnId: e.turnId } : was))
       }
       await record($, 'working')

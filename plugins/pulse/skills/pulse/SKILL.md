@@ -270,7 +270,7 @@ The shape, fenced here only to set it apart (yours has no fence):
 - /work/shop-csv: the worktree, branch feat/csv-export
 
 ## Next
-Fix the timezone in the CSV export, then rerun the review on #81.
+Fix the timezone in the CSV export, then rerun the review on [#81](https://github.com/acme/shop/pull/81).
 ```
 
 - **These five sections, in this order, under these headings**: what is

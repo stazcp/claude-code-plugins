@@ -37,8 +37,8 @@ export const noteIn = (answer: unknown) => {
   const next = NEXT.exec(note)
   if (next === null) return undefined
   // The next step is the one thing a new chat cannot do without.
-  const after = note.slice(next.index + next[0].length).split(/^## /m)[0] ?? ''
-  if (after.trim() === '') return undefined
+  const after = (note.slice(next.index + next[0].length).split(/^## /m)[0] ?? '').trim()
+  if (after === '' || /^[-*]?\s*none\.?$/i.test(after)) return undefined
 
   return `${note}\n`
 }

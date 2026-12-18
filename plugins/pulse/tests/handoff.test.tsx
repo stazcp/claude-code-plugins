@@ -56,8 +56,17 @@ const mounted = async ($: Engine) => {
   return $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 160 }, surface: 'terminal' })
 }
 
+/** The skill's run for the note, as the session takes it in: a prompt that runs the command. */
+const submitted = ($: Engine) =>
+  $.prompt.submit({
+    text: '/pulse:pulse --handoff-note',
+    command: { name: 'pulse:pulse', args: '--handoff-note' },
+    origin: { kind: 'plugin', name: 'pulse' },
+  } as never)
+
 /** The turn the skill's run starts, ending with `answer`. */
 const written = async ($: Engine, answer: string, more: { reason?: 'aborted'; isAborted?: true } = {}) => {
+  await submitted($)
   await $.turn.start({ text: '/pulse --handoff-note', turnId: 'th' })
   await $.turn.complete({ ...TURN, turnId: 'th', answer, ...more } as never)
 }
@@ -80,6 +89,7 @@ test('the note is the answer from its heading on, and none without a next step',
   expect(noteIn(undefined)).toBeUndefined()
   expect(noteIn(NOTE.replace('## Next\nRaise the PR for Search.', '## Next\n'))).toBeUndefined()
   expect(noteIn(NOTE.replace('## Next', '## Later'))).toBeUndefined()
+  expect(noteIn(NOTE.replace('Raise the PR for Search.', '- none'))).toBeUndefined()
 })
 
 test('the starter is the template with the note’s path in it, the default where none is set', () => {
@@ -209,6 +219,39 @@ test('with work running here it asks first, and a yes asks for the note; nothing
   await clock.settle()
   expect(loads).toEqual([])
   expect(toasts.at(-1)).toBe(`2 subagents running here now: still here. The note is at ${NOTE_PATH}. /pulse --handoff asks again.`)
+})
+
+test('a turn a notice starts before the skill’s run is not the note’s, and a note’s turn holds off another handoff only while it runs', CLOSED, async ($, on) => {
+  const { clock, loads, toasts, writes } = seeded($, on)
+  await $.session.start(START)
+  await pulse($, '--handoff')
+  await clock.settle()
+  // A background task's notice starts a turn first: it is not the note's.
+  await $.turn.start({ text: '', turnId: 'tn' })
+  await $.turn.complete({ ...TURN, turnId: 'tn', answer: 'The shell finished.' })
+  await clock.settle()
+  expect(toasts.at(-1)).toBe('Writing the handoff note…')
+  // The note's own turn, while it runs, holds off a second handoff.
+  await submitted($)
+  await $.turn.start({ text: '/pulse --handoff-note', turnId: 'th' })
+  expect(await pulse($, '--handoff')).toBe('A handoff is under way: its note is being written.')
+  await $.turn.complete({ ...TURN, turnId: 'th', answer: NOTE })
+  await clock.settle()
+  expect(writes.get(NOTE_PATH)).toBe(`${NOTE}\n`)
+  expect(loads).toEqual([{ messages: [] }])
+})
+
+test('an agent that starts as another ends while the note is written keeps this chat', CLOSED, async ($, on) => {
+  const { clock, loads, world, toasts } = seeded($, on, { agents: [{ id: 'a1', status: 'running' }] })
+  await $.session.start(START)
+  await pulse($, '--handoff')
+  await pulse($, '--handoff')
+  await clock.settle()
+  world.agents = [{ id: 'a2', status: 'running' }]
+  await written($, NOTE)
+  await clock.settle()
+  expect(loads).toEqual([])
+  expect(toasts.at(-1)).toBe(`1 subagent running here now: still here. The note is at ${NOTE_PATH}. /pulse --handoff asks again.`)
 })
 
 test('the command again is the yes to a handoff’s question, and says what it does now', CLOSED, async ($, on) => {
