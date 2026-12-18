@@ -2591,18 +2591,18 @@ const copyTo = async ($: EngineInterface, said: string, { isHere = true } = {}) 
   }
   // Typed on another device, this machine's clipboard is not the one meant: the command is given to select.
   if (!isHere) return `Not copied from another device: select it instead.\n${plan.text}\n${command}`
+  // The answer carries the note's warning wherever it has one: the pane may not show it.
+  const warned = plan.text.includes('\n') ? `\n${plan.text}` : ''
+  const answer = (isCopied: boolean) => (isCopied ? `Copied: ${command}${warned}` : `Couldn't copy it here: select it instead.${warned}\n${command}`)
   const sessionId = await $.session.id()
   const was = await read($, switching)
   // A question on screen stays: the command is copied, and the pane is left as it is.
-  if (was?.from === sessionId && was.step !== 'note') {
-    return (await copyOf($, command)) ? `Copied: ${command}` : `Couldn't copy it here: select it instead.\n${command}`
-  }
+  if (was?.from === sessionId && was.step !== 'note') return answer(await copyOf($, command))
   await noteOf($, sessionId, plan.text, command, plan)
   await showAll($)
   const shown = await read($, switching)
-  if (shown === null || !(await copied($, shown, await copyOf($, command)))) return `Couldn't copy it here: select it instead.\n${command}`
 
-  return `Copied: ${command}`
+  return answer(shown !== null && (await copied($, shown, await copyOf($, command))))
 }
 
 /** Shows the pane whole on every chat, where the switcher's question or note stands. */

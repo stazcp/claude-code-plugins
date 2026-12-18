@@ -244,3 +244,18 @@ test('a second copy within 2 s reads copied for its own full 2 s', CLOSED, async
   expect((await body($, ui))[4]).toBe('[t: new tab]  [c: copy]  [n: ok]')
   await ui.unmount()
 })
+
+test('/pulse --copy of a chat open elsewhere answers with its warning, a question on screen or not', CLOSED, async ($, on) => {
+  const { world } = seeded($, on, { agents: ['running'] })
+  world.live = [...(world.live ?? []), { sessionId: AWAY, pid: 777, kind: 'background', status: 'idle' }]
+  await $.session.start(START)
+  const warned = 'Billing · other project · open in process 777\nClose it there before you resume it, or two processes write one transcript.'
+  const ui = await allChats($)
+  await ui.press({ key: 'switch-new' })
+  expect((await body($, ui))[0]).toMatch(/^Start a new chat here\?/)
+  expect(await pulse($, `--copy ${AWAY}`)).toBe(`Copied: ${AWAY_COMMAND}\n${warned}`)
+  await ui.press({ key: 'switch-no' })
+  expect(await pulse($, `--copy ${AWAY}`)).toBe(`Copied: ${AWAY_COMMAND}\n${warned}`)
+  expect((await body($, ui))[0]).toBe('Billing · other project · open in process 777')
+  await ui.unmount()
+})
