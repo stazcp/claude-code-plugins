@@ -216,3 +216,31 @@ test('/pulse --copy leaves a question on screen as it is, and copies nothing typ
   expect(copied).toEqual([AWAY_COMMAND])
   await ui.unmount()
 })
+
+test('a copy that works after one that failed takes the failure line off', CLOSED, async ($, on) => {
+  const { world } = seeded($, on, { copyRefused: 'no-clipboard', isPbcopyMissing: true })
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${AWAY}` })
+  await ui.press({ key: 'switch-copy' })
+  expect((await body($, ui))[1]).toBe("Couldn't copy it here: select it below.")
+  world.copyRefused = undefined
+  await ui.press({ key: 'switch-copy' })
+  expect((await body($, ui)).slice(0, 5)).toEqual(['Billing · other project', '', AWAY_COMMAND, '', '[t: new tab]  [c: copied]  [n: ok]'])
+  await ui.unmount()
+})
+
+test('a second copy within 2 s reads copied for its own full 2 s', CLOSED, async ($, on) => {
+  const { clock } = seeded($, on)
+  await $.session.start(START)
+  const ui = await allChats($)
+  await ui.press({ key: `chat-${AWAY}` })
+  await ui.press({ key: 'switch-copy' })
+  await clock.advance(1_500)
+  await ui.press({ key: 'switch-copy' })
+  await clock.advance(1_000)
+  expect((await body($, ui))[4]).toBe('[t: new tab]  [c: copied]  [n: ok]')
+  await clock.advance(1_200)
+  expect((await body($, ui))[4]).toBe('[t: new tab]  [c: copy]  [n: ok]')
+  await ui.unmount()
+})

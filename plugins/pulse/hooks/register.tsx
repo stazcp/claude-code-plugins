@@ -2022,20 +2022,27 @@ const copyOf = async ($: EngineInterface, text: string, surface?: Parameters<typ
  * or the note says to select the command by hand. Only the note copied from:
  * another that has taken its place stays.
  */
+// The latest copy, by its count: only its own timer takes `copied` off the key.
+let copies = 0
+// What a failed copy adds to its note, taken off again by the next.
+const UNCOPIED = "Couldn't copy it here: select it below."
+
 const copied = async ($: EngineInterface, was: Switching, isCopied: boolean) => {
   const isSame = (held: Switching | null): held is Switching => held?.from === was.from && held.step === 'note' && held.command === was.command
+  const { isCopied: _, ...rest } = was
+  // The note's warning stays: it matters most to a command run by hand.
+  const base = was.text.endsWith(`\n${UNCOPIED}`) ? was.text.slice(0, -UNCOPIED.length - 1) : was.text
+  copies += 1
   if (!isCopied) {
-    const { isCopied: _, ...rest } = was
-    // The note's warning stays: it matters most to a command run by hand.
-    const text = `${was.text.replace(/\n?Couldn't copy it here: select it below\.$/, '')}\nCouldn't copy it here: select it below.`
-    await update($, switching, held => (isSame(held) ? { ...rest, text } : held))
+    await update($, switching, held => (isSame(held) ? { ...rest, text: `${base}\n${UNCOPIED}` } : held))
 
     return false
   }
-  await update($, switching, held => (isSame(held) ? { ...held, isCopied: true as const } : held))
+  const mine = copies
+  await update($, switching, held => (isSame(held) ? { ...held, text: base, isCopied: true as const } : held))
   $.clock.after(COPIED_MS, () =>
     update($, switching, held => {
-      if (!isSame(held) || held.isCopied !== true) return held
+      if (mine !== copies || !isSame(held) || held.isCopied !== true) return held
       const { isCopied: _, ...rest } = held
 
       return rest
