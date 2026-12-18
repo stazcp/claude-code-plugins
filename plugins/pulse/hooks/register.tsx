@@ -1814,6 +1814,17 @@ const going = async ($: EngineInterface, plan: Extract<Plan, { kind: 'ask' | 'go
         }
       }
     }
+    // cmux answers before anything is ended for a tab: one that can't be reached leaves the other terminal as it is.
+    if (isTab) {
+      const cli = (await terminalNow($))?.cli
+      const ping = cli === undefined ? undefined : await $.process.run([cli, 'ping'], { timeoutMs: AGENTS_MS }).catch(() => undefined)
+      if (ping?.exitCode !== 0) {
+        const why = (ping?.stderr.trim() || ping?.stdout.trim() || 'no answer').split('\n')[0]
+        const close = command === undefined ? '' : row === undefined ? ' Run this in a terminal of its own:' : ` Close ${name} there, then run this:`
+
+        return await say(`Can't reach cmux (${why}): nothing ended, ${nothing}.${close}`, command)
+      }
+    }
     if ((await $.session.id()) !== from) return await say(`This chat changed meanwhile: ${nothing}.`)
     if (!isTab && (await read($, isWorking))) {
       // A turn nobody was asked about is not stopped.

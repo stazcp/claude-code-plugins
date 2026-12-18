@@ -329,7 +329,8 @@ start of it), and `/pulse --new` starts a new chat, with no model turn.
   script's text; the id must be UUID-shaped and the folder may hold no
   backslash, quote or control character. A chat open in another terminal
   asks first and is ended there as below, with the same checks, before the
-  tab opens; one that may be open somewhere (not listed by `claude
+  tab opens (pulse checks first that cmux answers, `cmux ping`, so a cmux
+  it can't reach ends nothing); one that may be open somewhere (not listed by `claude
   agents`, and its record never said it ended), or one whose process pulse
   does not end, gets no tab. Outside cmux, or where cmux refuses the tab,
   you get the command to copy, as before; where cmux does not answer in

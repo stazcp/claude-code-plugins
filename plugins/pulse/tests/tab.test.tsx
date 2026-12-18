@@ -249,6 +249,20 @@ test('cmux that does not answer may have opened the tab: no command is offered, 
   expect(toasts).toEqual(['cmux did not say whether it opened a tab for "Billing". Look for one before you resume it anywhere else.'])
 })
 
+test('cmux that cannot be reached is found out before the other terminal is ended', CLOSED, async ($, on) => {
+  const { clock, kills, tabs, toasts } = seeded($, on, { cmuxDown: 'Error: Socket not found at /run/cmux.sock' })
+  await $.session.start(START)
+  await pulse($, `--tab ${AWAY_OPEN}`)
+  await pulse($, `--tab ${AWAY_OPEN}`)
+  await clock.settle()
+  // Probed (`kill -0`), never signalled.
+  expect(kills()).toEqual(['-0 777'])
+  expect(tabs()).toEqual([])
+  expect(toasts).toEqual([
+    `Can't reach cmux (Error: Socket not found at /run/cmux.sock): nothing ended, nothing opened. Close "Invoices" there, then run this: cd '/work/shop' && claude --resume ${AWAY_OPEN}`,
+  ])
+})
+
 test('a chat of this project still loads here with /pulse --tab', CLOSED, async ($, on) => {
   const { clock, loads, tabs } = seeded($, on)
   await $.session.start(START)
