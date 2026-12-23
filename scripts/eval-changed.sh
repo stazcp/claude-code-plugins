@@ -252,6 +252,31 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
   fi
 fi
 
+# TEMPORARY probe: what the eval sandbox allows. Removed before merge.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  D="$(mktemp -d)"; Q="$D/probe"; mkdir -p "$Q/.claude-plugin" "$Q/evals/probe/graders"
+  echo '{"name":"probe","version":"0.0.1","description":"probe"}' > "$Q/.claude-plugin/plugin.json"
+  printf 'schema_version: "1.1"\nname: probe\ncontext:\n  scaffold_script: fixture.sh\n' > "$Q/evals/probe/case.yaml"
+  printf -- '---\ndescription: probe\nmodel: haiku\nmax_turns: 5\ntimeout_seconds: 120\nruns: 1\nallowed_tools: [Bash]\n---\n\nRun `bash probe.sh` once with Bash and reply done.\n' > "$Q/evals/probe/prompt.md"
+  printf -- '---\ntype: tool_used\ntool: Bash\nmin: 1\n---\n\nran\n' > "$Q/evals/probe/graders/ran.md"
+  cat > "$Q/evals/probe/fixture.sh" <<'FX'
+#!/usr/bin/env bash
+mkdir -p bin tools; echo hi > bin/x
+cat > probe.sh <<'PR'
+echo "PWD=$PWD HOME=$HOME TMPDIR=${TMPDIR:-unset} node=$(node -v)"
+for d in . ./bin ./new "${TMPDIR:-/tmp}" /tmp /tmp/claude "$HOME" "$(mktemp -d 2>&1)"; do mkdir -p "$d" 2>/dev/null; if touch "$d/w" 2>/dev/null; then echo "write ok: $d"; else echo "write NO: $d"; fi; done
+for c in ffmpeg google-chrome chromium playwright python3 gh jq claude; do echo "$c=$(command -v $c)"; done
+gh --version | head -1; env | cut -d= -f1 | tr '\n' ' '; echo
+node -e 'const h=require("http");const s=h.createServer((q,r)=>r.end("ok")).listen(4123,async()=>{try{console.log("loopback",await (await fetch("http://localhost:4123")).text())}catch(e){console.log("loopback fail",e.message,e.cause&&e.cause.code)};s.close()})'
+(node -e 'require("http").createServer((q,r)=>r.end("ok")).listen(4124);setTimeout(()=>process.exit(),4000)' & sleep 1; curl -s -m 3 http://localhost:4124; echo " curl rc=$?")
+timeout 20 google-chrome --headless --no-sandbox --disable-gpu --user-data-dir="$PWD/new/c" --screenshot="$PWD/new/s.png" about:blank 2>&1 | tail -3; ls -la new
+PR
+FX
+  claude plugin eval "$Q" --scaffold --runs 1 --ablation none --trust-plugin --no-publish --keep-temp --output-dir "$D/o" --json "$D/r.json" --allow-tools Bash > "$D/log" 2>&1 || tail -20 "$D/log"
+  jq -r '.. | .tracePath? // empty' "$D/r.json" | sort -u | while read -r t; do ls -la "$t"; jq -r 'select(.type=="user") | .message.content[]? | .content? | if type=="string" then . else (.[]?.text // empty) end' "$t"; done
+  exit 1
+fi
+
 SUMMARY=()
 OVERALL=0
 
