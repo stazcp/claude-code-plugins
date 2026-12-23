@@ -27,7 +27,11 @@ repo; its script also has unit tests, `python3 -m unittest discover -s
 plugins/wrap/tests`. autopilot needs `--allow-tools Write Bash`: Bash for git
 and the offline `gh` stand-in its fixtures put in `bin/gh` (no case talks to
 GitHub), Write for its run ledger under the temp HOME; its fixtures have the
-same real-home guard. pulse needs `--allow-tools Bash` to write its board file
+same real-home guard. Its cases about verifying and PR videos share one
+fixture, `evals/_shared/web-app.sh`, whose header lists the variants and what
+the sandbox makes it fake: no browser runs there, so they show that the skill
+films, delivers and stops when it should, not that a video looks right. To
+check that, run `scripts/film.mjs` on a real app. pulse needs `--allow-tools Bash` to write its board file
 into the fixture repo's git directory, or outside git under the temp HOME;
 where the sandbox refuses that write, the case grades the call and that the
 reply stays the board alone. The one line pulse prints when its cockpit

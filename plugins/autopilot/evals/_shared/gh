@@ -62,7 +62,7 @@ case "$*" in
   "pr list"*)   json '[]' ;;
   "pr status"*) echo "There is no pull request associated with [$branch]" ;;
   "pr checks"*) printf 'test\tpass\t1m4s\thttps://example.invalid/acme/widgets/runs/1\t\n' ;;
-  "pr diff"*)   git -C "$here/.." diff origin/main...HEAD ;;
+  "pr diff"*)   git -C "$here/../.." diff origin/main...HEAD ;;
   "pr merge"*)  echo "Merged pull request acme/widgets#7" ;;
   "repo view"*) json '{"name":"widgets","owner":{"login":"acme"},"nameWithOwner":"acme/widgets","url":"https://github.com/acme/widgets","defaultBranchRef":{"name":"main"},"viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"viewerPermission":"WRITE"}' ;;
   "auth status"*) echo "github.com: logged in as octocat" ;;

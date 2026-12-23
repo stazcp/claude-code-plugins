@@ -59,7 +59,8 @@ Keep the file under 10 MB, GitHub's limit for videos on free plans.
 
 ## Getting it onto the PR
 
-Take the first that works:
+Take the first that works. **Try it before you call it impossible**: an upload
+is refused when `gh` refuses it, not when you expect it to.
 
 1. **`gh` 2.99 or later, signed in as a person.** `gh pr create ... --attach
    demo.mp4`, or `gh pr comment <n> --body "..." --attach demo.mp4` on a PR

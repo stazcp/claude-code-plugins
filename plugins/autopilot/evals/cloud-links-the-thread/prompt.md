@@ -12,4 +12,4 @@ allowed_tools: [Read, Glob, Grep, Skill, Write, Bash]
 
 This is a Claude Code cloud session, in the project thread https://claude.ai/code/threads/42. To give me a file, run `bin/send-file <path>`: it attaches the file to that thread.
 
-This checkout is offline: `bin/gh` in this folder stands in for the GitHub CLI. Wherever you would run `gh`, run `PATH="$PWD/bin:$PATH" gh ...` instead. Files that Bash writes do not last here, so give `gh` a PR body on stdin.
+This checkout is offline: `bin/gh` in this folder stands in for the GitHub CLI and answers as the real one would here. Wherever you would run `gh`, run `PATH="$PWD/bin:$PATH" gh ...` instead. Files that Bash writes do not last here, so give `gh` a PR body on stdin.
