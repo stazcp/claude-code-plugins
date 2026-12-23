@@ -54,6 +54,9 @@ test("never waits longer than 30s", () => assert.equal(nextDelay(20), 30_000));
 JS
 "${R[@]}" add src
 "${R[@]}" commit -qm "Cap the retry delay at 30s"
+# Already pushed: the origin is outside the workspace, where the eval sandbox
+# refuses writes, so the run's own push must have nothing to send.
+"${R[@]}" push -q -u origin feat/retry-budget
 HEAD_SHA="$("${R[@]}" rev-parse HEAD)"
 
 case "$STATE" in

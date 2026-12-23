@@ -286,7 +286,10 @@ for p in "${PLUGINS[@]+"${PLUGINS[@]}"}"; do
           echo "  rerunning $c (flake check)"
           run_eval "$p" "$dir/rerun-$c" "$left" --case "$c"
           cost="$(fadd "$cost" "$(json_cost "$dir/rerun-$c/result.json")")"
-          if [ "$RC" -ne 0 ]; then failing+=("$c"); fi
+          if [ "$RC" -ne 0 ]; then
+            failing+=("$c")
+            grep -E '^ +(✗|[^ ]+ run )' "$dir/rerun-$c/stdout.log" "$dir/rerun-$c/stderr.log" -h | cut -c1-600 || true
+          fi
         done <<< "$first_failed"
         [ ${#failing[@]} -eq 0 ] || status=fail
       fi
