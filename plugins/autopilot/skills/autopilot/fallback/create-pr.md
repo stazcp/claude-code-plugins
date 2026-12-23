@@ -53,7 +53,14 @@ git push --force-with-lease -u origin HEAD
 someone else has pushed to the branch since your last fetch. **Never a bare
 `--force`.**
 
-## 4. Write the title and body
+## 4. Record it, if people can see the change
+
+**Read `recording.md` and follow it.** When the change alters something a
+person sees or does in the app, film that flow in the app running from this
+branch, and put the video on the PR. When it does not, or it cannot be
+filmed, say which in one line and carry on.
+
+## 5. Write the title and body
 
 **Title** — one line, what the change does, in the repo's style. Not the
 branch name, and not "various fixes".
@@ -72,7 +79,12 @@ how it showed up.
 
 ## How to check it
 
-What a reviewer runs, or looks at, to satisfy themselves it works.
+What a reviewer runs, or looks at, to satisfy themselves it works. Where the
+change was verified before this step, say what was checked and what was not.
+
+## Video
+
+Only when §4 made one: what it shows, and what it cannot.
 ```
 
 Rules the body earns its keep by:
@@ -92,15 +104,17 @@ Rules the body earns its keep by:
   read by a human, where that is true:
   `<sub>— written by <model>, via /autopilot; text not reviewed by a human</sub>`
 
-## 5. Create it
+## 6. Create it
 
 Write the body to a file rather than passing it inline — a heredoc puts the
 shell between your text and the PR, and backticks and `$` in a body have
 reached GitHub mangled that way.
 
 ```bash
-gh pr create --base "$base" --title "<title>" --body-file /tmp/pr-body.md [--draft]
+gh pr create --base "$base" --title "<title>" --body-file /tmp/pr-body.md [--draft] [--attach demo.mp4]
 ```
+
+`--attach` needs `gh` 2.99 or later; `recording.md` says what to do without it.
 
 Then report the URL. Do not mark a draft ready, do not add labels the user did
 not ask for, and do not request reviewers — who reviews what is a social

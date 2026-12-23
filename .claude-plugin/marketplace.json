@@ -72,7 +72,7 @@
     {
       "name": "autopilot",
       "source": "./plugins/autopilot",
-      "description": "Carry a branch from working tree to merge-ready unattended: review until the findings stop, raise the PR with the repo's own create-pr skill, then work reviewers and CI until nothing is left. Capped, with a resumable ledger. Never merges unless --auto-merge; cleans up with /wrap once the PR has merged."
+      "description": "Carry a branch from working tree to merge-ready unattended: review until the findings stop, verify the change, raise the PR with the repo's own create-pr skill (the bundled one adds a video when people can see the change), then work reviewers and CI until nothing is left. Capped, with a resumable ledger. Never merges unless --auto-merge; cleans up with /wrap once the PR has merged."
     },
     {
       "name": "codemap",
