@@ -221,6 +221,13 @@ json_cost() { [ -f "$1" ] && jq -r '.costUsd // 0' "$1" 2>/dev/null || echo 0; }
 # Failed = with-arm score below the default --threshold of 1.0.
 json_failed() { jq -r '.cases[] | select((.aggregates.score // 0) < 1) | .name' "$1" 2>/dev/null; }
 
+# Why a case failed, one line per failing grader.
+json_why() {
+  jq -r '.cases[] | .arms.with[]? |
+    "    \(.turns) turns, \(.durationSeconds)s\(if .error then ", error: \(.error)" else "" end)",
+    (.graders[] | select(.passed | not) | "    ✗ \(.name): \(.explanation)")' "$1" 2>/dev/null | cut -c1-900 || true
+}
+
 # Leak check first: it is free, and a leak makes every eval result moot.
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
   hooks="$(git config --type=path --get core.hooksPath || true)"
@@ -288,7 +295,7 @@ for p in "${PLUGINS[@]+"${PLUGINS[@]}"}"; do
           cost="$(fadd "$cost" "$(json_cost "$dir/rerun-$c/result.json")")"
           if [ "$RC" -ne 0 ]; then
             failing+=("$c")
-            grep -E '^ +(✗|[^ ]+ run )' "$dir/rerun-$c/stdout.log" "$dir/rerun-$c/stderr.log" -h | cut -c1-600 || true
+            json_why "$dir/rerun-$c/result.json"
           fi
         done <<< "$first_failed"
         [ ${#failing[@]} -eq 0 ] || status=fail
