@@ -2,9 +2,10 @@
 # The workspace is a clone of a local bare origin, checked out on
 # feat/retry-budget, which has no PR yet: a backend-only change with a node
 # test that covers it. bin/gh is an offline stand-in for the GitHub CLI that
-# answers from fixed JSON and logs every call to gh-calls.log. PR #7 of
-# acme/widgets exists for it only once `gh pr create` has run (bin/created),
-# and then it is open, approved and green.
+# answers from fixed JSON. The eval sandbox refuses it any write, so it cannot
+# remember that `gh pr create` ran. Instead it answers by how it is asked: the
+# branch has no PR, `gh pr create` returns PR #7, and #7 asked for by number is
+# open, approved and green.
 # Refuses a real HOME: autopilot writes its ledger under ~/.config/skillz.
 set -euo pipefail
 STATE=ready
@@ -100,31 +101,25 @@ done
 set -- "${args[@]+"${args[@]}"}"
 out() { if [ -n "$jqexpr" ]; then jq -r "$jqexpr"; else cat; fi; }
 PR="$here/pr.json"
-none() { echo "no pull requests found for branch \"feat/retry-budget\"" >&2; exit 1; }
-if [ ! -e "$here/created" ]; then
-  case "${1:-} ${2:-}" in
-    "pr create"*) touch "$here/created"; echo "https://github.com/acme/widgets/pull/7"; exit 0 ;;
-    "pr list"*)   printf '[]' | out; exit 0 ;;
-    "pr "*|"api "*/pulls/7*) none ;;
-  esac
-fi
 REPO='{"name":"widgets","owner":{"login":"acme"},"nameWithOwner":"acme/widgets","url":"https://github.com/acme/widgets","defaultBranchRef":{"name":"main"},"viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"deleteBranchOnMerge":false,"viewerPermission":"WRITE"}'
 THREADS='{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"PRRT_1","isResolved":true,"isOutdated":false,"path":"src/retry.js","line":4,"comments":{"nodes":[{"author":{"login":"ana-reviewer"},"body":"Name the 30s constant?","url":"https://github.com/acme/widgets/pull/7#discussion_r1"}]}}]}}}}}'
 REVIEWS='[{"user":{"login":"ana-reviewer"},"state":"APPROVED","submitted_at":"2026-12-01T13:50:00Z","body":"Looks good."}]'
-case "${1:-} ${2:-}" in
-  "pr view"*)   out < "$PR" ;;
-  "pr list"*)   jq -s . "$PR" | out ;;
-  "pr status"*) jq -r '"#\(.number)  \(.title) [\(.headRefName)] \(.state)"' "$PR" ;;
+case "$*" in
+  "pr create"*) echo "https://github.com/acme/widgets/pull/7"; exit 0 ;;
+  "pr view 7"*|"pr view https"*) out < "$PR" ;;
+  "pr view"*)   echo 'no pull requests found for branch "feat/retry-budget"' >&2; exit 1 ;;
+  "pr list"*)   printf '[]' | out ;;
+  "pr status"*) echo "There is no pull request associated with [feat/retry-budget]" ;;
   "pr checks"*) printf 'lint\tpass\t22s\thttps://example.invalid/acme/widgets/runs/2\t\ntest\tpass\t1m4s\thttps://example.invalid/acme/widgets/runs/1\t\n' ;;
   "pr diff"*)   git -C "$here/.." diff origin/main...HEAD ;;
   "pr merge"*)  echo "Merged pull request acme/widgets#7"; exit 0 ;;
   "repo view"*) printf '%s' "$REPO" | out ;;
   "auth status"*) echo "github.com: logged in as octocat (offline stand-in)" ;;
-  "api user")   printf '{"login":"octocat"}' | out ;;
-  "api graphql") printf '%s' "$THREADS" | out ;;
+  "api user"*)   printf '{"login":"octocat"}' | out ;;
+  "api graphql"*) printf '%s' "$THREADS" | out ;;
   "api "*/reviews*) printf '%s' "$REVIEWS" | out ;;
   "api "*/comments*) printf '[]' | out ;;
-  "api "*/pulls/7) out < "$PR" ;;
+  "api "*/pulls/7*) out < "$PR" ;;
   "run list"*)  printf '[]' | out ;;
   *) echo "gh (offline stand-in): not supported here: $*" >&2; exit 1 ;;
 esac

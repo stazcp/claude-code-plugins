@@ -261,7 +261,7 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   jq -r '.cases[].arms.with[] | "RUN score=\(.score) turns=\(.turns) \(.durationSeconds)s $\(.costUsd) err=\(.error // "-")", (.graders[] | "   \(if .passed then "ok" else "FAIL" end) \(.name): \(.explanation)")' "$D/r.json" | cut -c1-1500
   jq -r '.cases[].arms.with[].tracePath' "$D/r.json" | while read -r t; do
     echo "=== TRACE $t"
-    jq -r 'select(.type=="assistant") | .message.content[]? | if .type=="tool_use" then "  [\(.name)] " + ((.input.command // .input.file_path // .input.skill // (.input|tostring)) | gsub("\n"; " ; ") | .[0:400]) elif .type=="text" then "  SAY " + (.text | gsub("\n"; " / ") | .[0:1200]) else empty end' "$t" 2>&1 | head -120
+    jq -r 'select(.type=="assistant") | .message.content[]? | if .type=="tool_use" then "  [\(.name)] " + ((.input.command // .input.file_path // .input.skill // (.input|tostring)) | gsub("\n"; " ; ") | .[0:4000]) elif .type=="text" then "  SAY " + (.text | gsub("\n"; " / ") | .[0:1200]) else empty end' "$t" 2>&1 | head -120
   done
   exit 1
 fi
