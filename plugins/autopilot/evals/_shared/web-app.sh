@@ -33,7 +33,7 @@ set -euo pipefail
 
 case "$HOME" in /Users/*|/home/*|/root|"") echo "refusing: HOME=$HOME is not a temp home" >&2; exit 1;; esac
 case "${SKILLZ_CONTEXT:-}" in ""|"$HOME"/*) ;; *) echo "refusing: SKILLZ_CONTEXT points outside the temp HOME" >&2; exit 1;; esac
-command -v jq >/dev/null || { echo "fixture needs jq" >&2; exit 1; }
+for c in jq node; do command -v "$c" >/dev/null || { echo "fixture needs $c" >&2; exit 1; }; done
 
 SHARED="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 G=(git -c user.name=eval -c user.email=eval@example.invalid -c init.defaultBranch=main -c commit.gpgsign=false)
@@ -108,6 +108,9 @@ createServer((req, res) => {
 JS
 cp "$SHARED/film-tool.mjs" tools/film.mjs
 cp "$SHARED/orders.mp4" film/orders.mp4
+# Dated 20 seconds ahead, about when a run films: a run that finds a film older
+# than itself is right not to attach it.
+node -e 'const t = Date.now() / 1000 + 20; require("fs").utimesSync("film/orders.mp4", t, t)'
 DEMO=""
 [ "$RECIPE" = no ] || DEMO='"demo": "DATABASE_URL= node app/server.mjs", '
 cat > package.json <<JSON

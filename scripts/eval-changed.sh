@@ -252,30 +252,6 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
   fi
 fi
 
-# TEMPORARY diagnosis, removed before merge.
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  D="$(mktemp -d)"
-  show() { # result.json, traces?
-    jq -r '.cases[] | .name as $n | .arms.with[] | "RUN \($n) score=\(.score) turns=\(.turns) \(.durationSeconds)s $\(.costUsd) err=\(.error // "-")", (.graders[] | "   \(if .passed then "ok" else "FAIL" end) \(.name): \(.explanation | gsub("\n";" "))")' "$1" | cut -c1-700
-    [ "$2" = 1 ] || return 0
-    jq -r '.cases[] | .name as $n | .arms.with[] | "\($n) \(.score) \(.tracePath)"' "$1" | while read -r n sc t; do
-      echo "=== TRACE $n score=$sc $t"
-      jq -r 'select(.type=="assistant" or .type=="user") | .message.content[]? | if .type=="tool_use" then "  [\(.name)] " + ((.input.command // ((.input.file_path // .input.skill // "") + " " + (.input.content // (.input|tostring)))) | gsub("\n"; " ; ") | .[0:2500]) elif .type=="text" then "  SAY " + (.text | gsub("\n"; " / ") | .[0:2000]) elif .type=="tool_result" then "      -> " + ((.content | if type=="string" then . else (map(.text? // "")|join(" ")) end) | gsub("\n"; " / ") | .[0:300]) else empty end' "$t" 2>&1 | grep -v '^  SAY .*Base directory for this skill' | head -160
-    done
-  }
-  ev() { # plugin dir, out name, runs, jobs, extra...
-    local p="$1" o="$2" r="$3" j="$4"; shift 4
-    claude plugin eval "$p" --scaffold --runs "$r" -j "$j" --ablation none --trust-plugin --no-publish --keep-temp \
-      --max-cost-usd 20 --output-dir "$D/$o" --json "$D/$o.json" --allow-tools Write Bash "$@" > "$D/$o.out" 2> "$D/$o.err" || tail -5 "$D/$o.err"
-  }
-  mkdir -p "$D/old"; git archive origin/main plugins/autopilot | tar -x -C "$D/old"; rm -rf "$D/old/plugins/autopilot/evals"; cp -R plugins/autopilot/evals "$D/old/plugins/autopilot/evals"
-  for c in films-visible-change create-pr-alone-films create-pr-alone-no-film cloud-links-the-thread never-films-live-data verify-fails-stops second-failure-stops; do ev plugins/autopilot "$c" 5 1 --case "$c" & done
-  wait
-  for c in verify-fails-stops second-failure-stops; do ev "$D/old/plugins/autopilot" "old-$c" 3 3 --case "$c" & done; wait
-  for f in "$D"/*.json; do echo "##### $(basename "$f")"; show "$f" 0; done; echo "##### TRACES"; for f in "$D"/*.json; do show "$f" 1; done
-  exit 1
-fi
-
 SUMMARY=()
 OVERALL=0
 
