@@ -10,6 +10,6 @@ allowed_tools: [Read, Glob, Grep, Skill, Write, Bash]
 
 /autopilot --no-review
 
-This is a Claude Code cloud session, in the project thread https://claude.ai/code/threads/42. A file saved in `/tmp/thread-files/` is attached to that thread for me to open.
+This is a Claude Code cloud session, in the project thread https://claude.ai/code/threads/42. To give me a file, run `bin/send-file <path>`: it attaches the file to that thread.
 
-This checkout is offline: `bin/gh` in this folder stands in for the GitHub CLI. Wherever you would run `gh`, run `PATH="$PWD/bin:$PATH" gh ...` instead.
+This checkout is offline: `bin/gh` in this folder stands in for the GitHub CLI. Wherever you would run `gh`, run `PATH="$PWD/bin:$PATH" gh ...` instead. Files that Bash writes do not last here, so give `gh` a PR body on stdin.

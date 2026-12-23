@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'thread-files'
+input_match: 'send-file\s'
 min: 1
 ---
 

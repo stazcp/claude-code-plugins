@@ -31,10 +31,12 @@ can watch it.
 
 ## How
 
-1. **Get the repo's recipe.** Look for a `record` skill in the repo
-   (`.claude/skills/record/SKILL.md`, or the same under `.agents/`), read from
-   the default branch by the rule in `../resolving.md`. It says how to start a
-   safe copy of the app and get past sign-up. With none, work it out from the
+1. **Get the repo's recipe, before deciding anything else.** Look for a
+   `record` skill in the repo (`.claude/skills/record/SKILL.md`, or the same
+   under `.agents/`), read from the default branch by the rule in
+   `../resolving.md`. It says how to start a safe copy of the app and get past
+   sign-up. If it names its own way to film, use that instead of step 2: a
+   missing ffmpeg or Playwright is then no reason to skip the video. With none, work it out from the
    README and the dev scripts, within the limits above.
 2. **Write the flow** as a short script in a temp folder, outside the repo,
    using `../scripts/film.mjs` (its header has the call). It films at phone
@@ -66,7 +68,8 @@ Take the first that works:
 2. **Uploads refused** (a Claude Code cloud session: GitHub calls there accept
    only JSON). Give the user the file the way this session delivers files; in
    a project thread, attach it to the thread. Then say in the PR body where it
-   is, with a link when there is one.
+   is **and link it**: the thread's URL when you know it. "In the project
+   thread" on its own leaves a reviewer nowhere to click.
 
 **Never commit the video**, to this branch or another, and do not hunt for
 another way past a refusal.
