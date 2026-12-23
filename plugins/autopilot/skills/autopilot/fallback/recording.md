@@ -6,9 +6,11 @@ puts the video on the PR, so a reviewer can see it without a checkout.
 ## When
 
 **Record when the change alters something a person sees or does in the app**: a
-new or changed screen, flow, message or state. Skip refactors, backend-only
-work, docs, config and dependency bumps, and say so in one line of the report.
-A copy or colour change needs a screenshot, not a film.
+new or changed screen, control, flow, message or state. **Size is not a reason
+to skip it**: one new button is a short film. Only a change to nothing but
+wording or colour goes without, and a screenshot does for that. Skip refactors,
+backend-only work, docs, config and dependency bumps. Skipping says which of
+these it is, in one line of the report.
 
 If you cannot record (the app will not start, a tool is missing), raise the PR
 anyway and say in the body that there is no video and why. A missing video

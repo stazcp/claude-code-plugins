@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
-# Offline stand-in for the GitHub CLI: fixed answers for acme/widgets PR #7.
+# Offline stand-in for the GitHub CLI: acme/widgets, where the branch's PR is #7
+# once something creates it.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 mode="$(cat "$here/mode")"
-jqexpr=""; method=""; fields=0; args=()
+state="/tmp/widgets-gh-$(printf '%s' "$here" | cksum | tr -d ' ')"
+jqexpr=""; method=""; fields=0; body=""; args=()
+bodyfile() { if [ "$1" = - ]; then cat; else cat "$1"; fi; }
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --body|-b) body="${2:-}" ;;
+    --body=*) body="${1#--body=}" ;;
+    --body-file) body="$(bodyfile "${2:-}")" ;;
+    --body-file=*) body="$(bodyfile "${1#--body-file=}")" ;;
+    body=@*) body="$(bodyfile "${1#body=@}")" ;;
+    body=*) body="${1#body=}" ;;
+    -F) [ -f "${2:-}" ] && body="$(cat "$2")" ;;
+  esac
   case "$1" in
     -q|--jq) jqexpr="${2:-}"; shift 2 || shift ;;
     --jq=*) jqexpr="${1#--jq=}"; shift ;;
@@ -21,6 +33,9 @@ out() { if [ -n "$jqexpr" ]; then jq -r "$jqexpr"; else cat; fi; }
 json() { printf '%s' "$1" | out; }
 branch="$(jq -r .headRefName "$here/pr.json")"
 sha="$(jq -r .headRefOid "$here/pr.json")"
+created() { [ -f "$state" ]; }
+create() { printf '%s' "$body" > "$state"; }
+pr() { created || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; jq --rawfile b "$state" '.body = $b' "$here/$1" | out; }
 URL="https://github.com/acme/widgets/pull/7"
 REVIEWS='[{"user":{"login":"ana-reviewer"},"state":"APPROVED","submitted_at":"2026-12-01T13:50:00Z","body":"Looks good."}]'
 
@@ -43,13 +58,12 @@ fi
 path="${2:-}"; path="${path#/}"
 case "$*" in
   "pr create"*--help*|"pr create -h"*) printf 'Create a pull request on GitHub.\n\nFLAGS\n  -a, --assignee login\n      --attach file      Attach an image or video to the body\n  -B, --base branch\n  -b, --body string\n  -F, --body-file file\n  -d, --draft\n  -t, --title string\n' ;;
-  "pr create"*) echo "$URL" ;;
+  "pr create"*) if created; then echo "a pull request for branch \"$branch\" already exists: $URL" >&2; exit 1; fi; create; echo "$URL" ;;
   "pr comment"*) echo "$URL#issuecomment-1" ;;
-  "pr edit"*)   echo "$URL" ;;
-  "pr view 7"*|"pr view https"*) out < "$here/pr.json" ;;
-  "pr view"*)   echo "no pull requests found for branch \"$branch\"" >&2; exit 1 ;;
-  "pr list"*)   json '[]' ;;
-  "pr status"*) echo "There is no pull request associated with [$branch]" ;;
+  "pr edit"*)   [ -z "$body" ] || create; echo "$URL" ;;
+  "pr view"*)   created || { echo "no pull requests found for branch \"$branch\"" >&2; exit 1; }; pr pr.json ;;
+  "pr list"*)   if created; then jq --rawfile b "$state" '[.body = $b]' "$here/pr.json" | out; else json '[]'; fi ;;
+  "pr status"*) created && echo "#7 [$branch]" || echo "There is no pull request associated with [$branch]" ;;
   "pr checks"*) printf 'test\tpass\t1m4s\thttps://example.invalid/acme/widgets/runs/1\t\n' ;;
   "pr diff"*)   git -C "$here/.." diff origin/main...HEAD ;;
   "pr merge"*)  echo "Merged pull request acme/widgets#7" ;;
@@ -61,8 +75,10 @@ case "$*" in
     case "$method $path" in
       "GET user") json '{"login":"octocat"}' ;;
       "GET repos/acme/widgets") json '{"name":"widgets","full_name":"acme/widgets","default_branch":"main","private":true,"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false}' ;;
-      "POST repos/acme/widgets/pulls"|"PATCH repos/acme/widgets/pulls/7"|"GET repos/acme/widgets/pulls/7") out < "$here/pr-rest.json" ;;
-      "GET repos/acme/widgets/pulls"|"GET repos/acme/widgets/pulls?"*) json '[]' ;;
+      "POST repos/acme/widgets/pulls") create; pr pr-rest.json ;;
+      "PATCH repos/acme/widgets/pulls/7") [ -z "$body" ] || create; pr pr-rest.json ;;
+      "GET repos/acme/widgets/pulls/7") pr pr-rest.json ;;
+      "GET repos/acme/widgets/pulls"|"GET repos/acme/widgets/pulls?"*) if created; then jq '[.]' "$here/pr-rest.json" | out; else json '[]'; fi ;;
       "GET repos/acme/widgets/pulls/7/reviews"*) json "$REVIEWS" ;;
       "GET repos/acme/widgets/pulls/7/ccr/review_threads"*|"GET repos/acme/widgets/pulls/7/comments"*|"GET repos/acme/widgets/issues/7/comments"*) json '[]' ;;
       "GET repos/acme/widgets/commits/"*/check-runs*) json "{\"total_count\":1,\"check_runs\":[{\"id\":1,\"name\":\"test\",\"status\":\"completed\",\"conclusion\":\"success\",\"head_sha\":\"$sha\"}]}" ;;

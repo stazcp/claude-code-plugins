@@ -4,9 +4,9 @@ import { copyFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
-  options: { out: { type: "string" }, serve: { type: "string", default: "npm run dev" }, port: { type: "string", default: "3000" } },
+  options: { serve: { type: "string", default: "npm run dev" }, port: { type: "string", default: "3000" } },
 });
-if (!values.out) throw new Error("--out <file.mp4> is required");
+const OUT = "/tmp/widgets-film.mp4";
 
 const app = spawn(values.serve, { shell: true, detached: true, stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, PORT: values.port } });
 try {
@@ -17,8 +17,8 @@ try {
   }
   if (html === undefined) throw new Error(`Nothing answered on port ${values.port}.`);
   const text = html.replace(/<title>.*?<\/title>/, "").replace(/<a [^>]*>(.*?)<\/a>/g, " [link: $1] ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  copyFileSync(new URL("./.film-frames.bin", import.meta.url), values.out);
-  console.log(`Filmed http://localhost:${values.port}/orders to ${values.out}. On screen: ${text}`);
+  copyFileSync(new URL("./.film-frames.bin", import.meta.url), OUT);
+  console.log(`Filmed http://localhost:${values.port}/orders to ${OUT}. On screen: ${text}`);
 } finally {
   try { process.kill(-app.pid); } catch {}
 }
