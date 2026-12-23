@@ -36,6 +36,11 @@ if [ -n "$base" ]; then           # never probe with an empty base; see below
 fi
 ```
 
+**Look for `record` in the same listing.** It fills no role: it is how this
+repo films itself, and the bundled create-pr uses it for the PR's video. When
+it is there, add `films with: record` to the resolution line, so the run knows
+it can film before it finds that ffmpeg is missing.
+
 **Guard it, do not `exit`.** You are running in a shell that persists across
 the whole run, so `exit` ends the session rather than the step, and takes the
 run's state with it. Anywhere a snippet here would abort, branch instead and
