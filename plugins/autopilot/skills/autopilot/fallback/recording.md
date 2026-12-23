@@ -13,8 +13,9 @@ backend-only work, docs, config and dependency bumps. Skipping says which of
 these it is, in one line of the report.
 
 If you cannot record (the app will not start, or a tool is missing **and the
-repo has no `record` skill that does without it**), raise the PR anyway and say in the body that there is no video and why. A missing video
-never blocks a PR, and never pass a mock-up off as a recording.
+repo has no `record` skill that does without it**), raise the PR anyway and say
+in the body that there is no video and why. A missing video never blocks a PR,
+and never pass a mock-up off as a recording.
 
 ## What it may touch
 
