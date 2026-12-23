@@ -268,8 +268,11 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
     claude plugin eval "$p" --scaffold --runs "$r" -j "$j" --ablation none --trust-plugin --no-publish --keep-temp \
       --max-cost-usd 20 --output-dir "$D/$o" --json "$D/$o.json" --allow-tools Write Bash "$@" > "$D/$o.out" 2> "$D/$o.err" || tail -5 "$D/$o.err"
   }
-  for c in films-visible-change create-pr-alone-films cloud-links-the-thread never-films-live-data; do ev plugins/autopilot "$c" 3 2 --case "$c" & done; wait
-  for c in films-visible-change create-pr-alone-films cloud-links-the-thread never-films-live-data; do show "$D/$c.json" 1; done
+  mkdir -p "$D/old"; git archive origin/main plugins/autopilot | tar -x -C "$D/old"; rm -rf "$D/old/plugins/autopilot/evals"; cp -R plugins/autopilot/evals "$D/old/plugins/autopilot/evals"
+  # The old copy runs only the new cases.
+  rm -rf "$D/old/plugins/autopilot/evals/"{merge-ready-handed-back,merged-cleans-up,stale-ledgers-offered}
+  ev plugins/autopilot new 5 5 & ev "$D/old/plugins/autopilot" old 3 3 & wait
+  echo "##### NEW"; show "$D/new.json" 0; echo "##### OLD"; show "$D/old.json" 0; echo "##### TRACES"; show "$D/new.json" 1
   exit 1
 fi
 
