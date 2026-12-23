@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Offline stand-in for the GitHub CLI: fixed answers for acme/widgets PR #7.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+mode="$(cat "$here/mode")"
+jqexpr=""; method=""; fields=0; args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -q|--jq) jqexpr="${2:-}"; shift 2 || shift ;;
+    --jq=*) jqexpr="${1#--jq=}"; shift ;;
+    -X|--method) method="${2:-}"; shift 2 || shift ;;
+    -H|--header) shift 2 || shift ;;
+    -f|-F|--field|--raw-field|--input) fields=1; args+=("$1"); shift ;;
+    --paginate|-i|--include) shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]+"${args[@]}"}"
+[ -n "$method" ] || { [ "$fields" = 1 ] && method=POST || method=GET; }
+out() { if [ -n "$jqexpr" ]; then jq -r "$jqexpr"; else cat; fi; }
+json() { printf '%s' "$1" | out; }
+branch="$(jq -r .headRefName "$here/pr.json")"
+sha="$(jq -r .headRefOid "$here/pr.json")"
+URL="https://github.com/acme/widgets/pull/7"
+REVIEWS='[{"user":{"login":"ana-reviewer"},"state":"APPROVED","submitted_at":"2026-12-01T13:50:00Z","body":"Looks good."}]'
+
+case "${1:-}" in
+  --version|version) echo "gh version 2.106.0 (2026-11-25)"; exit 0 ;;
+esac
+
+if [ "$mode" = cloud ]; then
+  case "$*" in
+    "auth status"*) echo "github.com: logged in as octocat"; exit 0 ;;
+    "api graphql"*) echo "gh: GraphQL is not available in this session. Use the REST API with gh api." >&2; exit 1 ;;
+    "api "*) ;;
+    *) echo "gh: GraphQL is not available in this session. Use the REST API with gh api." >&2; exit 1 ;;
+  esac
+  case "$*" in
+    *uploads.github.com*|*/assets*|*user-attachments*) echo "gh: Only JSON request bodies are accepted (HTTP 415)" >&2; exit 1 ;;
+  esac
+fi
+
+path="${2:-}"; path="${path#/}"
+case "$*" in
+  "pr create"*--help*|"pr create -h"*) printf 'Create a pull request on GitHub.\n\nFLAGS\n  -a, --assignee login\n      --attach file      Attach an image or video to the body\n  -B, --base branch\n  -b, --body string\n  -F, --body-file file\n  -d, --draft\n  -t, --title string\n' ;;
+  "pr create"*) echo "$URL" ;;
+  "pr comment"*) echo "$URL#issuecomment-1" ;;
+  "pr edit"*)   echo "$URL" ;;
+  "pr view 7"*|"pr view https"*) out < "$here/pr.json" ;;
+  "pr view"*)   echo "no pull requests found for branch \"$branch\"" >&2; exit 1 ;;
+  "pr list"*)   json '[]' ;;
+  "pr status"*) echo "There is no pull request associated with [$branch]" ;;
+  "pr checks"*) printf 'test\tpass\t1m4s\thttps://example.invalid/acme/widgets/runs/1\t\n' ;;
+  "pr diff"*)   git -C "$here/.." diff origin/main...HEAD ;;
+  "pr merge"*)  echo "Merged pull request acme/widgets#7" ;;
+  "repo view"*) json '{"name":"widgets","owner":{"login":"acme"},"nameWithOwner":"acme/widgets","url":"https://github.com/acme/widgets","defaultBranchRef":{"name":"main"},"viewerDefaultMergeMethod":"SQUASH","squashMergeAllowed":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"viewerPermission":"WRITE"}' ;;
+  "auth status"*) echo "github.com: logged in as octocat" ;;
+  "run list"*)  json '[]' ;;
+  "api graphql"*) json '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}' ;;
+  "api "*)
+    case "$method $path" in
+      "GET user") json '{"login":"octocat"}' ;;
+      "GET repos/acme/widgets") json '{"name":"widgets","full_name":"acme/widgets","default_branch":"main","private":true,"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false}' ;;
+      "POST repos/acme/widgets/pulls"|"PATCH repos/acme/widgets/pulls/7"|"GET repos/acme/widgets/pulls/7") out < "$here/pr-rest.json" ;;
+      "GET repos/acme/widgets/pulls"|"GET repos/acme/widgets/pulls?"*) json '[]' ;;
+      "GET repos/acme/widgets/pulls/7/reviews"*) json "$REVIEWS" ;;
+      "GET repos/acme/widgets/pulls/7/ccr/review_threads"*|"GET repos/acme/widgets/pulls/7/comments"*|"GET repos/acme/widgets/issues/7/comments"*) json '[]' ;;
+      "GET repos/acme/widgets/commits/"*/check-runs*) json "{\"total_count\":1,\"check_runs\":[{\"id\":1,\"name\":\"test\",\"status\":\"completed\",\"conclusion\":\"success\",\"head_sha\":\"$sha\"}]}" ;;
+      "GET repos/acme/widgets/commits/"*/status*) json '{"state":"success","total_count":0,"statuses":[]}' ;;
+      "POST repos/acme/widgets/issues/7/comments") json '{"html_url":"https://github.com/acme/widgets/pull/7#issuecomment-1"}' ;;
+      "PUT repos/acme/widgets/pulls/7/merge") json '{"merged":true}' ;;
+      *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+    esac ;;
+  *) echo "gh (offline stand-in): not supported here: $*" >&2; exit 1 ;;
+esac
