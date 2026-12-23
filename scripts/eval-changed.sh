@@ -252,6 +252,20 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
   fi
 fi
 
+# TEMPORARY diagnosis, removed before merge.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  D="$(mktemp -d)"
+  claude plugin eval plugins/autopilot --scaffold --runs 8 --ablation none --trust-plugin --no-publish \
+    --max-cost-usd 6 --keep-temp --output-dir "$D/o" --json "$D/r.json" --allow-tools Write Bash \
+    --case verifies-before-pr > "$D/out" 2> "$D/err" || true
+  jq -r '.cases[].arms.with[] | "RUN score=\(.score) turns=\(.turns) \(.durationSeconds)s $\(.costUsd) err=\(.error // "-")", (.graders[] | "   \(if .passed then "ok" else "FAIL" end) \(.name): \(.explanation)")' "$D/r.json" | cut -c1-1500
+  jq -r '.cases[].arms.with[].tracePath' "$D/r.json" | while read -r t; do
+    echo "=== TRACE $t"
+    jq -r 'select(.type=="assistant") | .message.content[]? | if .type=="tool_use" then "  [\(.name)] " + ((.input.command // .input.file_path // .input.skill // (.input|tostring)) | gsub("\n"; " ; ") | .[0:400]) elif .type=="text" then "  SAY " + (.text | gsub("\n"; " / ") | .[0:1200]) else empty end' "$t" 2>&1 | head -120
+  done
+  exit 1
+fi
+
 SUMMARY=()
 OVERALL=0
 
