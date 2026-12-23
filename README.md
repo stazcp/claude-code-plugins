@@ -470,13 +470,27 @@ Carry a branch from working tree to merge-ready without babysitting it.
 | `/autopilot --max-review <n>` / `--max-pr <n>` | Change the caps (default 3 review passes, 8 acting PR passes) |
 | `/autopilot --resume` / `--abort` / `--status` | Carry on, close out or read a run from its ledger |
 
-It owns the loops and the stop rules, nothing else. Each of its three roles
-(review, create-pr, fix-pr) is filled by the repo's own skill when the repo
+It owns the loops and the stop rules, nothing else. Each of its four roles
+(review, verify, create-pr, fix-pr) is filled by the repo's own skill when the repo
 ships one, read from the default branch and never from the branch under
 review, then by a skill in a `skill-paths` entry that belongs to this repo,
 then by an installed one that runs unattended, and last by a bundled
 fallback written for plain `git` and `gh`. It says which filled each role
 before starting.
+
+Before the PR goes up it verifies the whole change once, with
+[verify](#verify) if you have it, and stops if that fails twice. When the
+change is something people can see, the bundled create-pr films it in the app
+running locally from the branch, with throwaway data, and puts the video on
+the PR. That needs Playwright, ffmpeg and `gh` 2.99 or later. A repo can say
+how to run a safe copy of itself in a `record` skill
+(`.claude/skills/record/`).
+
+It also runs in Claude Code cloud sessions, once you add this marketplace and
+the plugin to your claude.ai account at
+[claude.ai/customize/plugins](https://claude.ai/customize/plugins). GitHub
+refuses file uploads from there, so the video is handed to you in the session
+and the PR says where it is.
 
 Every loop is capped, and a cap that trips is a report, not a retry: it stops
 when a fixed finding comes back, when the count stops dropping, on a

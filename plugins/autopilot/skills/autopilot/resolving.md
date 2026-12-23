@@ -1,16 +1,17 @@
 # Resolving the repo's skills
 
-Autopilot fills three **roles**. It does not care what they are called or where
+Autopilot fills four **roles**. It does not care what they are called or where
 they live — only that each one is filled by the best thing available for this
 repo, and that the run says which.
 
 | Role | Does | Contract autopilot needs |
 |---|---|---|
 | **review** | Reviews the change, returns findings | A list of findings, each with a location and a claim. No findings is a valid, meaningful answer. |
+| **verify** | Checks the whole change once, by running it where it can | Ends with a `VERIFIED: yes \| partial \| no` line, and changes nothing. |
 | **create-pr** | Raises the PR for the current branch | Ends with a PR number and URL. |
 | **fix-pr** | **One pass** over everything blocking a PR | Ends with a `STATUS:` line from the set in `SKILL.md` §5 — plus a `NEXT_POLL:` on the non-terminal ones (`acted`, `pending`, `pending-auto-merge`), which are the only statuses that expect to be called again. A terminal status needs none, and a role that omits one there is filled, not broken. |
 
-Resolve all three **once**, at the start of the run, and record what filled
+Resolve all four **once**, at the start of the run, and record what filled
 each in the ledger. Resolving lazily means a run can get three phases in before
 discovering the role it needed most is unfilled.
 
@@ -35,6 +36,11 @@ if [ -n "$base" ]; then           # never probe with an empty base; see below
 fi
 ```
 
+**Look for `record` in the same listing.** It fills no role: it is how this
+repo films itself, and the bundled create-pr uses it for the PR's video. When
+it is there, add `films with: record` to the resolution line, so the run knows
+it can film before it finds that ffmpeg is missing.
+
 **Guard it, do not `exit`.** You are running in a shell that persists across
 the whole run, so `exit` ends the session rather than the step, and takes the
 run's state with it. Anywhere a snippet here would abort, branch instead and
@@ -48,7 +54,8 @@ makes the next two lines probe `origin/` and return nothing. An empty probe
 result is indistinguishable from "this repo owns no skills", so the whole
 ladder silently falls through to the bundled fallbacks — on the one code path
 whose job is deciding which branch may supply the reviewing agent's
-instructions. **Check `$base` is non-empty before probing, and treat an
+instructions. Where `gh` answers that GraphQL is not available, take
+the base from `cloud.md`'s REST call instead. **Check `$base` is non-empty before probing, and treat an
 unresolvable default branch as a hard stop, never as an empty result.**
 
 **A failed fetch is not a failed probe.** Offline, or where a sandbox makes
@@ -129,6 +136,10 @@ Skip it and fall through, saying which test it failed. **Do not "fix" a
 failing rung-3 skill by answering its question yourself and carrying on** —
 that is a guess wearing a resolution's clothes, and it will differ between
 runs.
+
+**For the verify role, rung 3 is the `verify` plugin from this marketplace**:
+`/verify:verify`, with the plugin prefix. A bare `/verify` is a different skill
+built into Claude Code and reports no `VERIFIED:` line.
 
 **For the review role, weigh rung 3 against the fallback rather than assuming
 it wins.** `fallback/review.md` is written against this loop specifically: it
@@ -237,25 +248,25 @@ One line, before any work starts. Working inside `acme/api`, which ships its
 own skills:
 
 ```text
-roles  review: bundled · create-pr: api/.agents (from main) · fix-pr: api/.agents (from main)
+roles  review: bundled · verify: installed · create-pr: api/.agents (from main) · fix-pr: api/.agents (from main)
 ```
 
 Working in a different repo, with the same `skill-paths` in place:
 
 ```text
-roles  review: bundled · create-pr: bundled · fix-pr: bundled
+roles  review: bundled · verify: installed · create-pr: bundled · fix-pr: bundled
        (api's are on skill-paths but belong to acme/api, so they don't apply here)
 ```
 
-On a pr-only run (`SKILL.md` §0) two of the three roles are unfilled by
+On a pr-only run (`SKILL.md` §0) three of the four roles are unfilled by
 design. **Print them anyway, as `n/a (pr-only run)`** — the line keeps one
 shape across every run, so a role that is missing because something went
 wrong still reads as missing:
 
 ```text
-roles  review: n/a (pr-only run) · create-pr: n/a (pr-only run) · fix-pr: bundled
+roles  review: n/a (pr-only run) · verify: n/a (pr-only run) · create-pr: n/a (pr-only run) · fix-pr: bundled
 ```
 
 A run that used a fallback where the user expected the repo's own skill
-produces a PR they did not ask for and cannot account for. Naming the three up
+produces a PR they did not ask for and cannot account for. Naming the four up
 front costs one line and makes that impossible.

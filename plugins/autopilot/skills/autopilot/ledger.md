@@ -18,9 +18,11 @@ pr_url: https://github.com/acme/widgets/pull/42
 auto_merge: false
 roles:
   review: bundled fallback
+  verify: installed (/verify:verify)
   create-pr: widgets/.agents/skills/create-pr (from origin/main)
   fix-pr: bundled fallback
 review_passes: 2        # or `skipped` under --no-review, or `n/a (pr-only run)` — never 0 for either
+verified: yes           # yes | partial | no, with the commit or `uncommitted` it was run on; n/a (pr-only run)
 stalled_passes: 0       # consecutive passes with no net drop in open findings; stop at 2
 pr_passes: 1            # acting passes only; a poll that found nothing to do is not one
 started: 2026-09-21T14:40:00-07:00
@@ -37,7 +39,7 @@ stopped_reason: ""      # set when a cap or rule trips; the resume reads it
 
 `roles` records what filled each role and, where a rung was skipped, why — a
 run that used a fallback when the user expected the repo's own skill is one
-they cannot account for later. On a pr-only run two of them read
+they cannot account for later. On a pr-only run three of them read
 `n/a (pr-only run)`, and so does `review_passes`: that path has no review
 phase, so `0` would hand a later `--resume` a budget it should not have and
 `skipped` would blame a flag nobody passed.

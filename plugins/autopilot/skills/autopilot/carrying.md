@@ -12,7 +12,7 @@ things settled first, in that order, and none of the four is skippable.
 
 **§1** because §5 is entirely a loop around the fix-pr role, and a run that
 skipped resolution would have nothing to loop. Only fix-pr needs filling;
-record the other two roles as `n/a (pr-only run)`, and `review_passes` the
+record the other three roles as `n/a (pr-only run)`, and `review_passes` the
 same way — `0` grants a review budget on a path that has no review phase, and
 `skipped` claims a `--no-review` nobody passed.
 
@@ -104,6 +104,13 @@ A run that hands a merge-ready PR back — from here or from
 `pending-auto-merge` without the flag — ends `phase: handed-back`, not
 `stopped` and not `done`. `ledger.md` says what each means to a later
 `--resume`.
+
+## A video that no longer matches
+
+If the PR carries a recording and a later fix changed what it shows, film it
+again once, when the PR is otherwise ready, and replace it as
+`fallback/recording.md` says. A video of behaviour the PR no longer has is
+worse than none. A fix that changes nothing on screen needs no new film.
 
 ## Waiting between passes
 
