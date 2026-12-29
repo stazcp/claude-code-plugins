@@ -22,8 +22,7 @@ All of it, read fresh, on one head commit:
    have run the change on this head**, a check or the verify; reading the diff
    alone never merges.
 2. **Every check passed**, required or not. Skipped and neutral are fine;
-   pending means wait for green. After 60 minutes with nothing else left to do,
-   stop and name the check that never finished. A check
+   pending means wait for green, up to the limit in `carrying.md`. A check
    nothing will run on this PR is not pending: read the triggers in the
    workflow files, and do not wait for one that only runs nightly, by hand or
    on other paths. Where that leaves no checks, the verify is the gate, and the
@@ -42,9 +41,11 @@ All of it, read fresh, on one head commit:
    refused there is no such field: it needs an approval of the current head by
    someone other than its author, no change request standing, and a
    `mergeable_state` other than `blocked`. On `unknown`, usual without admin
-   rights, go by GitHub's own verdict: `reviewDecision` empty or `APPROVED`,
-   and `mergeStateStatus` (`mergeable_state` over REST) reading clean.
-   Anything less, or unclear, is missing. **Check this yourself rather than letting GitHub refuse**: it lets
+   rights, go by GitHub's own verdict: a `reviewDecision` of `REVIEW_REQUIRED`
+   or `CHANGES_REQUESTED` is a missing review; empty or `APPROVED` is not. Where
+   there is no such field, only a `mergeable_state` of `clean` settles it. Any
+   other blocked state has a cause of its own (behind the base, a check):
+   report that one, not a review. Otherwise, when unclear, it is missing. **Check this yourself rather than letting GitHub refuse**: it lets
    an admin merge past the rule, silently.
 5. **The PR is the user's**, or `--auto-merge` was passed for it. Read its
    author from the API now; the branch may have had someone else's PR.

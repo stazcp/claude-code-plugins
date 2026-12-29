@@ -16,7 +16,11 @@ SCRIPT = Path(__file__).resolve().parent.parent / "skills/autopilot/scripts/auto
 FAKE_GH = """#!%s -I
 import json, sys
 answers = json.load(open(%r))
-a = answers.get(sys.argv[2].split("?")[0])
+args = sys.argv[2:]
+if args[0] == "--hostname":
+    if args[1] != "ghe.example.invalid": sys.exit("wrong host")
+    args = args[2:]
+a = answers.get(args[0].split("?")[0])
 if a is None or "error" in a:
     sys.exit("gh: " + (a["error"] if a else "Not Found (HTTP 404)"))
 print(json.dumps(a["body"]))
@@ -157,6 +161,10 @@ class AutoMergeDefault(unittest.TestCase):
         self.protect({"error": "Not Found (HTTP 404)"})
         self.answers[RULES] = {"body": []}
         self.check("unknown", "branch protection", *args)
+
+    def test_host(self):
+        self.check("on", "your own repo", "octocat/widgets", "main", "--host", "ghe.example.invalid")
+        self.check("off", "counts as required", "octocat/widgets", "main", "--host", "other.invalid")
 
     def test_usage(self):
         self.assertEqual(self.run_script("octocat").returncode, 2)

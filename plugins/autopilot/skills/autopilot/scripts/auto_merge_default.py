@@ -21,11 +21,15 @@ With --pr, the base branch is read from the PR and the one given is ignored.
 --review-only answers the last question alone, whoever owns the repo:
 "required: <why>", "not required: <why>" or "unknown: <what it could not
 read>", which is normal without admin rights.
+Add --host <host> for a repo that is not on github.com.
 """
 import json
 import subprocess
 import sys
 from urllib.parse import quote
+
+
+HOST = []
 
 
 class Unreadable(Exception):
@@ -35,7 +39,7 @@ class Unreadable(Exception):
 def api(path):
     """(data, None) or (None, GitHub's error message)."""
     try:
-        p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+        p = subprocess.run(["gh", "api", *HOST, path], capture_output=True, text=True)
     except OSError as e:
         raise Unreadable(f"gh did not run: {e}")
     if p.returncode != 0:
@@ -153,6 +157,10 @@ def main(argv):
     review_only = "--review-only" in args
     if review_only:
         args.remove("--review-only")
+    if "--host" in args[:-1]:
+        i = args.index("--host")
+        HOST[:] = ["--hostname", args[i + 1]]
+        del args[i:i + 2]
     if "--pr" in args:
         i = args.index("--pr")
         pr = args[i + 1] if i + 1 < len(args) else ""

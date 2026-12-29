@@ -138,6 +138,8 @@ the first that answers:
    fork. When this ran before there was a PR, run it again with `--pr` once §3
    has raised one, and go by that answer.
 
+   On GitHub Enterprise Server add `--host <host>` here and in `merging.md`.
+
    It says on only in the user's own account, on their own PR, where GitHub
    requires no review on the base branch. Anything it cannot read is off, and
    so is a script that will not run.
@@ -301,7 +303,7 @@ progress.
 | `merged` | Stop. It landed. Report who or what merged it, then clean up (§7, *Once it has merged*). |
 | `needs-merge` | Nothing left to fix, and nothing will merge it on its own. §7, and `carrying.md` for both flag states. |
 | `pending-auto-merge` | Depends on auto-merge — `carrying.md`. |
-| `acted` / `pending` | Wait the suggested interval, loop. |
+| `acted` / `pending` | Wait the suggested interval, loop. 60 minutes of `pending` in a row is a stop: name the check that never finished. |
 | `real-failure` | Stop. Report the root cause in the skill's own words. If the job never started, `merging.md` first when auto-merge is on. |
 | `needs-input` | Stop. Surface what it asked for. |
 | `closed` | Stop. The PR was closed without merging. |

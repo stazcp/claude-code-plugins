@@ -128,6 +128,7 @@ a clock; polling is the fallback, not the design.
 | Stop | Why |
 |---|---|
 | **The cap** — `--max-pr` **acting** passes (default **8**) | Only passes that changed something count. A PR can poll twenty times through a flaky CI cycle and be perfectly healthy; a PR *acted on* eight times is one nobody is converging on. |
+| **A check never finished** — 60 minutes of `pending` with nothing else to do | Polls do not count towards the cap, so nothing else would end this wait. Name the check; `phase: stopped`. |
 | **A finding came back** after a fix, or the same check fails a third time on the same cause | Same reasoning as §4, and `fingerprints.md` draws the line. A *flaky* check failing again is not this — a different cause each time is CI being CI, and the resolved skill owns that judgement. |
 | **A never-guess comment**, by the §4 list | A reviewer raising an auth question on a PR is not a thing to answer by guessing. |
 | **A human review thread you cannot settle** | Replying to a person on their own review, on their behalf, is not yours to do. |

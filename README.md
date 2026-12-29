@@ -594,7 +594,8 @@ Each skill plugin has a `claude plugin eval` suite, and a mod has unit tests.
 wrap's, codemap's and autopilot's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
 (or `plugins/codemap/tests`, `plugins/autopilot/tests`).
 `.claude/skills/autopilot` is a link to the plugin's skill, so cloud sessions
-that include this repo load `/autopilot` without installing the plugin.
+that include this repo load `/autopilot` without installing the plugin. It loads the checked-out
+branch's copy, so don't start it on a branch from someone you don't trust.
 `scripts/eval-changed.sh` runs the suites of whatever a branch changed, and CI
 runs it on every pull request. See [docs/evals.md](docs/evals.md).
 
