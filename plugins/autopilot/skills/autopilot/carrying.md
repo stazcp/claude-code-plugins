@@ -12,8 +12,8 @@ things settled first, in that order, and none of the four is skippable.
 
 **§1** because §5 is entirely a loop around the fix-pr role, and a run that
 skipped resolution would have nothing to loop. Only fix-pr needs filling, plus
-review and verify when auto-merge is on (`merging.md` runs them before the
-merge); record the unfilled roles as `n/a (pr-only run)`, and `review_passes` the
+review and verify when auto-merge is on or the repo requires stamps
+(`merging.md` runs them before the merge or the stamp); record the unfilled roles as `n/a (pr-only run)`, and `review_passes` the
 same way — `0` grants a review budget on a path that has no review phase, and
 `skipped` claims a `--no-review` nobody passed.
 
@@ -87,12 +87,13 @@ Nothing is left to fix and nothing in the repo will land the PR. This is how
 most runs end, so both answers are spelled out here rather than one being
 read as the exception:
 
-- **Auto-merge off** → **stop and hand it back.** Phase 3 is done
+- **Auto-merge off** → in a repo with a `.claude/stamp.json`, stamp it first
+  (`merging.md`, *Landing it*), then **stop and hand it back.** Phase 3 is done
   and the PR is not, and the report has to carry that difference:
 
   > #4812 is merge-ready — CI green, every thread resolved, approved on the
   > current head. Nothing will land it on its own. Merge when you are happy:
-  > `gh pr merge 4812 <the repo's strategy>`
+  > `gh pr merge 4812 <the repo's strategy> --match-head-commit <full sha>`
 
   Fill the strategy in from *Reading the repo's merge strategy* below, which
   is not an auto-merge step. A command the user has to go and complete

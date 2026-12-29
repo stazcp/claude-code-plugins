@@ -42,7 +42,11 @@ in for the mod's record, and its sandbox refuses the board write that line
 depends on. `plugins/pulse/tests/board-command.sh` covers it instead: it runs
 the board command exactly as the skill has it, under bash and zsh, and checks
 where it writes and that it prints `pane` only when the board was written and
-the record says the pane is on screen. codemap needs `--allow-tools Write Edit Bash`: Bash
+the record says the pane is on screen. stamp needs `--allow-tools Write Edit
+Bash`; its hook asks the real `gh`, which no case can reach, so merges that are
+allowed, blocked or stale are covered by its unit tests, `python3 -m unittest
+discover -s plugins/stamp/tests`, and the case shows it blocking a push.
+codemap needs `--allow-tools Write Edit Bash`: Bash
 to run its script and git against the fixture repo, Write and Edit for the
 doc pages; its script also has unit tests, `python3 -m unittest discover -s
 plugins/codemap/tests`.

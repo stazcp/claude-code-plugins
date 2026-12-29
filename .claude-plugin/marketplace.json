@@ -75,6 +75,11 @@
       "description": "Carry a branch from working tree to merged unattended: review until the findings stop, verify the change, raise the PR with the repo's own create-pr skill (the bundled one adds a video when people can see the change), then work reviewers and CI until nothing is left. Capped, with a resumable ledger. Merges in your own repos when GitHub requires no review, and otherwise hands the PR back; cleans up with /wrap once the PR has merged."
     },
     {
+      "name": "stamp",
+      "source": "./plugins/stamp",
+      "description": "Make a repo merge only what was reviewed: a stamp on the PR records the exact commit that was reviewed and verified, and a hook blocks Claude from merging a commit without one, or pushing straight to the default branch. Does nothing until /stamp setup turns it on in a repo. Works with /autopilot or with any review of your own."
+    },
+    {
       "name": "codemap",
       "source": "./plugins/codemap",
       "description": "Internal docs for any codebase that people and agents can trust: how it works, a folder map, architecture diagrams, the data model and how to extend it, where every claim names the file that proves it and a script fails CI when a named path or symbol is gone. Generate, update only what changed, or just check. Never overwrites docs it did not write; never copies secrets."

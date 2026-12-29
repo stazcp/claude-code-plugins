@@ -1,0 +1,17 @@
+{
+  "description": "In a repo that asks for it (.claude/stamp.json on its default branch), blocks a merge whose head commit has no stamp, and a push straight to the default branch.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|Monitor)$|^mcp__.*__(merge_pull_request|enable_pr_auto_merge|enable_pull_request_auto_merge|push_files|create_or_update_file|delete_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/stamp.py\" guard",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
