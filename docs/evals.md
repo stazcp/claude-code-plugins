@@ -31,7 +31,9 @@ same real-home guard. Its cases about verifying and PR videos share one
 fixture, `evals/_shared/web-app.sh`, whose header lists the variants and what
 the sandbox makes it fake: no browser runs there, so they show that the skill
 films, delivers and stops when it should, not that a video looks right. To
-check that, run `scripts/film.mjs` on a real app. pulse needs `--allow-tools Bash` to write its board file
+check that, run `scripts/film.mjs` on a real app. Its cases about who merges
+share `evals/_shared/merge-pr.sh`; the script that decides has unit tests,
+`python3 -m unittest discover -s plugins/autopilot/tests`. pulse needs `--allow-tools Bash` to write its board file
 into the fixture repo's git directory, or outside git under the temp HOME;
 where the sandbox refuses that write, the case grades the call and that the
 reply stays the board alone. The one line pulse prints when its cockpit

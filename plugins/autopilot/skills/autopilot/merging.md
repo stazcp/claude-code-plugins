@@ -1,0 +1,80 @@
+# Merging without asking
+
+Read this when auto-merge is on (`SKILL.md` §1, *Settle auto-merge*). That
+settled it, so **do not ask again**: once everything below holds,
+merge. When something does not hold, that is the thing to report, not a
+request for permission.
+
+## What has to be true
+
+All of it, read fresh, on one head commit:
+
+1. **The review is clean and verify passed on this head.** Commits pushed in
+   phase 3 were not in the phase 1 review. If the head has moved since, run the
+   review role over what changed and the verify role over the whole change, and
+   triage findings as `SKILL.md` §2 says, under the same caps. A clean merge of
+   the base branch needs only the verify. A pr-only run has had neither, so
+   both run now, over the whole PR. `--no-review` waives the review, not the
+   verify. `VERIFIED: partial` merges only when what was not checked could not
+   have been checked here, and the report says what that was.
+2. **Every check passed**, required or not. Skipped and neutral are fine;
+   pending means wait for green, however long since the push. A check
+   nothing will run on this PR is not pending: read the triggers in the
+   workflow files, and do not wait for one that only runs nightly, by hand or
+   on other paths. Where that leaves no checks, the verify is the gate, and the
+   report says so. A check that never started is the next section.
+3. **No open thread, no change request, no hold.** A hold is a label, a draft,
+   or a step the PR itself says must happen before it merges, such as a
+   migration to apply or a secret to set. If the user has not done that step,
+   stop and name it.
+4. **The repo's own merge rules hold**, as written in its docs on the default
+   branch. They can add conditions to this list, never remove one. The only
+   exception is the next section.
+
+## A check that never started
+
+A red check where no step ran says nothing about the code: the job has no
+steps, no runner, and an annotation such as "The job was not started because
+recent account payments have failed". Read the annotation
+(`gh api repos/<owner>/<repo>/check-runs/<id>/annotations`); do not infer it
+from how fast the check failed. **A job that ran any step has run**, and a
+failed, cancelled or timed-out one is a failure like any other.
+
+You may stand in for such a check only when the user's standing instructions,
+or the repo's docs on the default branch, say so. Then:
+
+- Run the commands that job runs, all of them, read from its workflow file on
+  the default branch, in a clean checkout of the exact head commit.
+- All pass → that check counts as passed for this commit, and only this one.
+  Say on the PR which check did not start, and what ran in its place.
+- Any fails → a real failure. Fix it and start again from 1.
+- A command you cannot run here → stop, and say which.
+
+Nobody said so → stop with `real-failure`: the check never started, and why.
+Never stand in for a check that belongs to another service, such as a deploy
+preview.
+
+## Landing it
+
+Pin the merge to the head you checked, so a push that arrives meanwhile is
+refused rather than merged unread:
+
+```bash
+gh pr merge <n> <the repo's strategy> --match-head-commit <sha>
+```
+
+Then read the state back, as `carrying.md` says.
+
+## When the repo will not let it merge
+
+`reviewDecision` is `REVIEW_REQUIRED`, or the merge is refused for a missing
+review → **stop: waiting for review.** Nothing is wrong and there is nothing
+to fix. End `phase: handed-back` and report it in those words, naming whose
+review is missing if the repo says:
+
+> #42 is waiting for review — everything else is green. The repo requires an
+> approval before it can merge. `/autopilot 42` once it has one.
+
+Refused for another reason → report GitHub's own message. Either way, **never
+go around the rule**: no `--admin`, no approving the PR yourself, no change to
+branch protection, no merging by pushing to the base branch.

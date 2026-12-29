@@ -15,7 +15,7 @@ base: main
 phase: carry            # ground | review | create | carry | handed-back | stopped | done
 pr: 42
 pr_url: https://github.com/acme/widgets/pull/42
-auto_merge: false
+auto_merge: off         # on | off, with where that came from: on (flag), off (review required), ...
 roles:
   review: bundled fallback
   verify: installed (/verify:verify)
@@ -39,9 +39,10 @@ stopped_reason: ""      # set when a cap or rule trips; the resume reads it
 
 `roles` records what filled each role and, where a rung was skipped, why — a
 run that used a fallback when the user expected the repo's own skill is one
-they cannot account for later. On a pr-only run three of them read
-`n/a (pr-only run)`, and so does `review_passes`: that path has no review
-phase, so `0` would hand a later `--resume` a budget it should not have and
+they cannot account for later. On a pr-only run the unfilled ones read
+`n/a (pr-only run)`, and so does `review_passes` unless auto-merge is on
+(`merging.md` reviews before it merges, and counts from 1): that path has no
+review phase, so `0` would hand a later `--resume` a budget it should not have and
 `skipped` would blame a flag nobody passed.
 
 **Rewrite it at the end of every pass, not at the end of the run.** A run that
@@ -58,8 +59,10 @@ repo, so a sandboxed `cat > …` fails on exactly this file.
 to be told apart:
 
 - **`handed-back`** — the PR is merge-ready and the user has it. Nothing
-  tripped and nothing is wrong; without `--auto-merge` there is simply
-  nothing left for autopilot to do, which is neither a stop nor a finish.
+  tripped and nothing is wrong; with auto-merge off, or a required review
+  still missing, there is simply nothing left for autopilot to do, which is
+  neither a stop nor a finish. Set `stopped_reason: waiting for review` in the
+  second case.
   **A `--resume` on this does not restart the carry loop.** It reads the PR
   once and reports; only a PR that has moved since — a new finding, a check
   gone red, a commit that is not yours — goes back to `phase: carry`.
