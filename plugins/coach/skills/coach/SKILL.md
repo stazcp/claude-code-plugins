@@ -54,6 +54,12 @@ Read them yourself, never through a subagent or a handoff, even when the
 session's own rules (an orchestrator, say) would send a multi-file read out.
 A summary loses the detail that makes a coach with memory useful.
 
+**What the user says and what their notes hold stay in the vault.** Never put
+either into a web search, a connector, or any other service or network call;
+the one exception is brain pushing the vault to its own git remote. Your
+memory of the user is the vault: don't go looking in Claude's memory or past
+chats for more.
+
 ## 1. Open
 
 One short message, then wait for the answer:
