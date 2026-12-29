@@ -89,8 +89,8 @@ everything you know, because it's the only context it gets:
 - **Then shepherd it to a draft PR.** If a PR-shepherding skill is
   installed (such as `/autopilot`), run it as
   `/autopilot --draft --no-auto-merge`: without the second flag it may merge.
-  Otherwise the worker does the
-  loop itself: open a draft PR with the repo's PR skill or template, then
+  It stops at the draft, and the worker carries on from there. Without such a
+  skill it does all of it: open a draft PR with the repo's PR skill or template, then
   fix CI failures and address every piece of review feedback until the
   done condition holds.
 - **Guardrails** (below).

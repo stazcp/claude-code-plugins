@@ -1,9 +1,9 @@
 # Merging without asking
 
 Read this when auto-merge is on (`SKILL.md` §1, *Settle auto-merge*). That
-settled it, so **do not ask again**: once everything below holds,
-merge. When something does not hold, that is the thing to report, not a
-request for permission.
+settled it, so **do not ask again**: once everything below holds, merge. When
+something does not hold, that is the thing to report, not a request for
+permission.
 
 ## What has to be true
 
@@ -22,7 +22,8 @@ All of it, read fresh, on one head commit:
    have run the change on this head**, a check or the verify; reading the diff
    alone never merges.
 2. **Every check passed**, required or not. Skipped and neutral are fine;
-   pending means wait for green, however long since the push. A check
+   pending means wait for green. After 60 minutes with nothing else left to do,
+   stop and name the check that never finished. A check
    nothing will run on this PR is not pending: read the triggers in the
    workflow files, and do not wait for one that only runs nightly, by hand or
    on other paths. Where that leaves no checks, the verify is the gate, and the
@@ -34,14 +35,16 @@ All of it, read fresh, on one head commit:
 4. **No required review is missing.** Ask, whatever turned auto-merge on:
 
    ```bash
-   python3 -I <this skill's folder>/scripts/auto_merge_default.py <owner>/<repo> <base> --review-only
+   python3 -I <this skill's folder>/scripts/auto_merge_default.py <owner>/<repo> <base> --pr <n> --review-only
    ```
 
    On `required`, the PR needs `reviewDecision: APPROVED`. Where GraphQL is
    refused there is no such field: it needs an approval of the current head by
    someone other than its author, no change request standing, and a
-   `mergeable_state` other than `blocked`. Anything less, or unclear, is
-   missing. **Check this yourself rather than letting GitHub refuse**: it lets
+   `mergeable_state` other than `blocked`. On `unknown`, usual without admin
+   rights, go by GitHub's own verdict: `reviewDecision` empty or `APPROVED`,
+   and `mergeStateStatus` (`mergeable_state` over REST) reading clean.
+   Anything less, or unclear, is missing. **Check this yourself rather than letting GitHub refuse**: it lets
    an admin merge past the rule, silently.
 5. **The PR is the user's**, or `--auto-merge` was passed for it. Read its
    author from the API now; the branch may have had someone else's PR.
@@ -85,8 +88,8 @@ Then read the state back, as `carrying.md` says.
 
 ## When the repo will not let it merge
 
-Condition 4 fails, or the merge is refused for a missing review → **stop: waiting for review.** Nothing is wrong and there is nothing
-to fix. End `phase: handed-back` and report it in those words, naming whose
+Condition 4 fails, or the merge is refused for a missing review → **stop:
+waiting for review.** Nothing is wrong and there is nothing to fix. End `phase: handed-back` and report it in those words, naming whose
 review is missing if the repo says:
 
 > #42 is waiting for review — everything else is green. The repo requires an

@@ -131,10 +131,17 @@ class AutoMergeDefault(unittest.TestCase):
         self.assertTrue(p.stdout.startswith("off: "), p.stdout)
 
     def test_pr_author(self):
-        self.answers[f"{R}/pulls/7"] = {"body": {"user": {"login": "octocat"}}}
-        self.answers[f"{R}/pulls/8"] = {"body": {"user": {"login": "ana"}}}
+        self.answers[f"{R}/pulls/7"] = {"body": {"user": {"login": "octocat"}, "base": {"ref": "main"}}}
+        self.answers[f"{R}/pulls/8"] = {"body": {"user": {"login": "ana"}, "base": {"ref": "main"}}}
         self.check("on", "your own repo", "octocat/widgets", "main", "--pr", "7")
         self.check("off", "#8 was not written by you", "octocat/widgets", "main", "--pr", "8")
+
+    def test_the_prs_own_base_wins(self):
+        self.answers[f"{R}/pulls/7"] = {"body": {"user": {"login": "octocat"}, "base": {"ref": "release"}}}
+        self.answers[f"{R}/branches/release"] = {"body": {"protected": False}}
+        self.answers[f"{R}/rules/branches/release"] = pull_request_rule(required_approving_review_count=1)
+        self.check("off", "requires a review on release", "octocat/widgets", "main", "--pr", "7")
+        self.check("required", "on release", "octocat/widgets", "main", "--pr", "7", "--review-only")
 
     def test_branch_name_with_a_slash(self):
         self.answers[f"{R}/branches/release%2F1"] = {"body": {"protected": False}}
@@ -149,7 +156,7 @@ class AutoMergeDefault(unittest.TestCase):
         self.check("required", "a ruleset requires a review", *args)
         self.protect({"error": "Not Found (HTTP 404)"})
         self.answers[RULES] = {"body": []}
-        self.check("required", "counts as required", *args)
+        self.check("unknown", "branch protection", *args)
 
     def test_usage(self):
         self.assertEqual(self.run_script("octocat").returncode, 2)

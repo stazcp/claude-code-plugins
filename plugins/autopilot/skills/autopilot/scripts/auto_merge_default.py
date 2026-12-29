@@ -2,7 +2,7 @@
 """Should autopilot merge here when the user has not said either way?
 
     python3 -I auto_merge_default.py <owner>/<repo> <base branch> [--pr <n>]
-    python3 -I auto_merge_default.py <owner>/<repo> <base branch> --review-only
+    python3 -I auto_merge_default.py <owner>/<repo> <base branch> [--pr <n>] --review-only
 
 Prints one line, "on: <why>" or "off: <why>", and exits 0. It is on only when
 every one of these can be read and holds:
@@ -16,8 +16,11 @@ Anything it cannot read counts as "a review is required". It reads GitHub
 through `gh api` REST calls only, so it also works where GraphQL is refused,
 and it changes nothing.
 
+With --pr, the base branch is read from the PR and the one given is ignored.
+
 --review-only answers the last question alone, whoever owns the repo:
-"required: <why>" or "not required: <why>".
+"required: <why>", "not required: <why>" or "unknown: <what it could not
+read>", which is normal without admin rights.
 """
 import json
 import subprocess
@@ -115,6 +118,17 @@ def review_required(repo, base):
     return None
 
 
+def pull(repo, pr):
+    return need(f"repos/{repo}/pulls/{pr}", f"PR #{pr}")
+
+
+def pr_base(repo, pr):
+    ref = (pull(repo, pr).get("base") or {}).get("ref")
+    if not ref:
+        raise Unreadable(f"could not read the base branch of #{pr}")
+    return ref
+
+
 def decide(repo, base, pr=None):
     me = need("user", "who is signed in").get("login")
     if not me:
@@ -124,9 +138,10 @@ def decide(repo, base, pr=None):
     if owner.get("type") != "User" or login.lower() != me.lower():
         return "off", f"{repo} is not in your own account"
     if pr is not None:
-        author = need(f"repos/{repo}/pulls/{pr}", f"PR #{pr}").get("user") or {}
+        author = pull(repo, pr).get("user") or {}
         if str(author.get("login", "")).lower() != me.lower():
             return "off", f"#{pr} was not written by you"
+        base = pr_base(repo, pr)
     reason = review_required(repo, base)
     if reason:
         return "off", reason
@@ -150,10 +165,11 @@ def main(argv):
         return 2
     if review_only:
         try:
-            reason = review_required(*args)
+            base = pr_base(args[0], pr) if pr else args[1]
+            reason = review_required(args[0], base)
+            print(f"required: {reason}" if reason else f"not required: nothing requires a review on {base}")
         except Unreadable as e:
-            reason = f"{e}, so a review counts as required"
-        print(f"required: {reason}" if reason else f"not required: nothing requires a review on {args[1]}")
+            print(f"unknown: {e}")
         return 0
     try:
         answer, why = decide(args[0], args[1], pr)

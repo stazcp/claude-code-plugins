@@ -134,6 +134,10 @@ the first that answers:
    python3 -I <this skill's folder>/scripts/auto_merge_default.py <owner>/<repo> <base> [--pr <n>]
    ```
 
+   `<owner>/<repo>` is where the PR lands: the upstream repo, not the user's
+   fork. When this ran before there was a PR, run it again with `--pr` once §3
+   has raised one, and go by that answer.
+
    It says on only in the user's own account, on their own PR, where GitHub
    requires no review on the base branch. Anything it cannot read is off, and
    so is a script that will not run.
