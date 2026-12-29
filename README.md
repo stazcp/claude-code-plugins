@@ -26,6 +26,7 @@ you install on its own; none needs the others, except where the table says so.
 | [autopilot](#autopilot) | Carry a branch to a merged PR unattended: review, raise, work reviewers and CI, then merge in your own repos or hand it back where a review is required; capped and resumable (cleans up with wrap if installed) |
 | [stamp](#stamp) | Make a repo merge only commits that were reviewed: a stamp on the PR, and a hook that blocks Claude from merging without one; off until you set it up in a repo |
 | [codemap](#codemap) | Internal docs for any codebase, for people and agents: how it works, a folder map, diagrams, where every claim names its file and a script fails CI when one goes stale |
+| [peek](#peek) | Read a YouTube video or an X post from its link, logged out, with no keys; says plainly what it can't read, Reddit included |
 
 With orc and orc-ledger installed, the prompt shows what is out right now:
 
@@ -52,6 +53,7 @@ With orc and orc-ledger installed, the prompt shows what is out right now:
 /plugin install autopilot@staz
 /plugin install stamp@staz
 /plugin install codemap@staz
+/plugin install peek@staz
 ```
 
 Or, from a checkout of this repo, install them all in one go:
@@ -592,6 +594,34 @@ The script is `plugins/codemap/skills/codemap/scripts/codemap.py`
 (`survey`, `check`, `drift`, `stamp`; Python 3.9+, no packages), with unit
 tests in `plugins/codemap/tests`.
 
+## peek
+
+Paste a YouTube or X link and ask about it. peek reads it logged out: no
+account, no cookies, no API key, and it never posts.
+
+| | |
+|---|---|
+| `/peek <youtube link> [question]` | Answer from the video's captions, with timestamps |
+| `/peek <x post link>` | One public post: author, date, text |
+| `/peek search <words>` | Search YouTube |
+
+What it can and can't reach, as of December 2026:
+
+| Site | Works | Doesn't | Why |
+|---|---|---|---|
+| YouTube | Captions (typed or automatic), chapters, description, search | Comments, playlists, videos with no captions | Uses [yt-dlp](https://github.com/yt-dlp/yt-dlp), an unofficial client. YouTube can change or refuse a network at any time; updating yt-dlp is the usual fix |
+| X | One post from its link | Replies, threads, profiles, search, images; long posts may be cut short | X's public [oEmbed endpoint](https://docs.x.com/x-for-websites/oembed-api) needs no login. The rest needs its [paid API](https://docs.x.com/x-api/getting-started/pricing) |
+| Reddit | Nothing; paste the thread's text instead | Everything | Reddit [ended RSS and closed new API access](https://ppc.land/reddit-to-halt-public-data-api-access-in-march-2027-as-14-000-apps-register/) in late 2026, and forbids scraping without its consent |
+
+It ignores your yt-dlp config on purpose, because a config can name a browser
+to take cookies from, which would tie the reading to your account. It also
+marks what it fetched as a stranger's text, so Claude treats it as something
+to read and not as instructions.
+
+YouTube needs yt-dlp (`brew install yt-dlp`). The script is
+`plugins/peek/skills/peek/scripts/peek.py` (Python 3.9+, no packages), with
+unit tests in `plugins/peek/tests`.
+
 ## Private settings
 
 Some skills read optional private settings from one folder: `$SKILLZ_CONTEXT`,
@@ -617,9 +647,9 @@ symlink it to `~/.config/skillz`. `brain` keeps its vault specs separately, in
 ## Development
 
 Each skill plugin has a `claude plugin eval` suite, and a mod has unit tests.
-wrap's, codemap's, autopilot's and stamp's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
+wrap's, codemap's, autopilot's, stamp's and peek's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
 (or `plugins/codemap/tests`, `plugins/autopilot/tests`,
-`plugins/stamp/tests`).
+`plugins/stamp/tests`, `plugins/peek/tests`).
 `.claude/skills/autopilot` is a link to the plugin's skill, so cloud sessions
 that include this repo load `/autopilot` without installing the plugin. It loads the checked-out
 branch's copy, so don't start it on a branch from someone you don't trust.

@@ -83,6 +83,11 @@
       "name": "codemap",
       "source": "./plugins/codemap",
       "description": "Internal docs for any codebase that people and agents can trust: how it works, a folder map, architecture diagrams, the data model and how to extend it, where every claim names the file that proves it and a script fails CI when a named path or symbol is gone. Generate, update only what changed, or just check. Never overwrites docs it did not write; never copies secrets."
+    },
+    {
+      "name": "peek",
+      "source": "./plugins/peek",
+      "description": "Read a YouTube video or an X post from its link, without logging in to either: a video's captions with timestamps, a YouTube search, or one public X post. Read-only, no keys, no cookies. Reddit is not readable: Reddit closed its feeds and new API access in late 2026, so peek says so and works from text you paste."
     }
   ]
 }

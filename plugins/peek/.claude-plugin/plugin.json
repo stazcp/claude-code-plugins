@@ -1,0 +1,9 @@
+{
+  "name": "peek",
+  "version": "0.1.0",
+  "description": "Read a YouTube video or an X post from its link, without logging in to either: a video's captions with timestamps, a YouTube search, or one public X post. Read-only, no keys, no cookies. Reddit is not readable: Reddit closed its feeds and new API access in late 2026, so peek says so and works from text you paste.",
+  "author": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
+  "homepage": "https://github.com/stazcp/claude-code-plugins",
+  "repository": "https://github.com/stazcp/claude-code-plugins",
+  "license": "MIT"
+}

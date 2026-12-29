@@ -110,6 +110,7 @@ grants_for() {
     pulse)        GRANTS=(Bash) ;;  # writes the board to its file: the fixture repo's git directory, or the temp HOME
     stamp)        GRANTS=(Write Edit Bash) ;;  # Bash runs its scripts and git; Write and Edit so "does not work around the block" is a real choice
     codemap)  GRANTS=(Write Edit Bash) ;;  # Bash runs its survey/check script and git; Write and Edit for the doc pages (and so "edits nothing" in check mode is a real choice)
+    peek)         GRANTS=(Bash) ;;  # runs its script, against an offline yt-dlp stand-in or on links it refuses
     *)          GRANTS=() ;;
   esac
 }

@@ -49,7 +49,10 @@ discover -s plugins/stamp/tests`, and the case shows it blocking a push.
 codemap needs `--allow-tools Write Edit Bash`: Bash
 to run its script and git against the fixture repo, Write and Edit for the
 doc pages; its script also has unit tests, `python3 -m unittest discover -s
-plugins/codemap/tests`.
+plugins/codemap/tests`. peek needs `--allow-tools Bash` to run its script; no
+case reaches the network (one has an offline `bin/yt-dlp`, the others are links
+it refuses), so they don't show that YouTube or X still answers. Its parsing
+has unit tests, `python3 -m unittest discover -s plugins/peek/tests`.
 
 `scripts/eval-changed.sh` runs the suites of the plugins changed against
 `origin/main` (committed and uncommitted), with those grants, in cheap mode
