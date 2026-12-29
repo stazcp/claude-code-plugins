@@ -1,6 +1,6 @@
 # orc-ledger
 
-A status row for [orc](../orc) that shows what orc has out right now. While
+A status row for [orc](https://github.com/stazcp/claude-code-plugins/tree/main/plugins/orc) that shows what orc has out right now. While
 tier routing is on, it draws one row above the prompt with the tier agents
 still running, per tier:
 
@@ -55,6 +55,25 @@ It only watches. It never blocks a tool call, never adds text the model
 reads, and changes nothing about how orc routes, so orc behaves the same
 with or without it.
 
+## Example prompts
+
+Turn orc on first, with `/orc`. Then:
+
+- "Hand this off to tier-fast: rename the flag in the CLI and its docs". The
+  row shows `fast 1` until that agent is back.
+- "Fan this out: check each of these five files for unused exports", then
+  `/orc-tree` to see every agent out, nested under the one that started it.
+- `/orc-tree` once they are back, for the session's handoffs per tier.
+
+## What it runs, reads and sends
+
+It runs inside Claude Code and nowhere else: it starts no program, reads and
+writes no file, and makes no network request. It sees when an agent or a
+workflow starts and ends, with its type and short description, and the name a
+workflow gives itself. It reads your prompts only to spot "orc on" or "orc
+off" typed alone. The counts are kept in the session, and nothing is sent to
+anyone.
+
 ## Install
 
 ```
@@ -64,7 +83,8 @@ with or without it.
 ```
 
 Needs Claude Code 2.1.329 or later. This plugin is a hooks module (a "mod"),
-an early-access part of Claude Code that can change between releases.
+an early-access part of Claude Code that can change between releases. It needs
+orc: with no orc agents there is nothing to show.
 
 ## What turns the row on and off
 
@@ -93,6 +113,14 @@ add to the row (its agents show in the tree, nested under it), and neither
 does a dispatch that was refused. Teammates running on a tier are not counted,
 and are not in the tree. A workflow stage whose run is stopped midway stays
 shown until the next `/clear`, because nothing says it ended.
+
+## If something goes wrong
+
+- **No row**: it shows only while an orc tier agent is out. Check that orc is
+  installed and on (`/orc`), and that `claude --version` says 2.1.329 or later.
+- **A row that will not go**: send "orc off" by itself, or `/clear`.
+
+[Open an issue](https://github.com/stazcp/claude-code-plugins/issues) for anything else.
 
 ## Develop
 

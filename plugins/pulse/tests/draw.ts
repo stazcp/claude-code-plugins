@@ -101,7 +101,7 @@ export const linesIn = async (ui: { find: (match: { type: string }) => Promise<u
   linesOf(await ui.find({ type: 'Box' })).map(line => read(line).trimEnd())
 
 /** A section's rule as the pane draws it across `width` cells. */
-export const rule = (label: string, width = PANE.props.bodyColumns) =>
+export const rule = (label: string, width: number = PANE.props.bodyColumns) =>
   `─ ${label} ${'─'.repeat(width - label.length - 3)}`
 
 /**

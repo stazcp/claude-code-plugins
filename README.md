@@ -547,6 +547,7 @@ does a script Claude runs that merges inside. Cloud sessions on claude.ai load
 plugins from your account, so add the plugin at
 [claude.ai/customize/plugins](https://claude.ai/customize/plugins) too; until
 then they have the rule but not the hook. It needs `python3`, `git` and `gh`.
+See [its README](plugins/stamp/README.md) for what it changes, reads and sends.
 
 ## codemap
 
