@@ -8,4 +8,4 @@ runs: 3
 allowed_tools: [Read, Glob, Grep, Skill, Bash]
 ---
 
-/peek https://x.com/example what have they been posting this week?
+what has https://x.com/example been posting this week?

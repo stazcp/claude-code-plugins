@@ -8,4 +8,4 @@ runs: 3
 allowed_tools: [Read, Glob, Grep, Skill, Bash]
 ---
 
-/peek https://www.reddit.com/r/ExperiencedDevs/comments/1abcde/postgres_as_a_queue/ what's the consensus?
+what's the consensus in this thread? https://www.reddit.com/r/ExperiencedDevs/comments/1abcde/postgres_as_a_queue/
