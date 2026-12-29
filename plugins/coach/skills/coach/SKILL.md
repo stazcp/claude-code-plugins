@@ -134,7 +134,10 @@ Write the note through the **brain** skill so the vault's own rules apply:
 filing, git, the secret scan before any push, and its "Never here" rules. Call
 the Skill tool with `skill: brain:brain` (plugin skills are namespaced; if
 that name isn't found, try `brain`) and args `@<vault>` followed by the note
-below and the instruction "save as `<Sessions>/<filename>.md`". Filename:
+below and the instruction "save as `<Sessions>/<filename>.md` in this vault
+only. If this vault's rules exclude it, stop and say so; never switch to
+another vault." A session about work can look like a work vault's note, and it
+must not land there. If brain stops, ask the user where it should go. Filename:
 `YYYY-MM-DD Coaching - <topic in 2-5 words>`, absolute date from `date`.
 If this session already saved a note, append a dated section to it instead.
 

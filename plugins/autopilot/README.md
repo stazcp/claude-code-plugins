@@ -60,7 +60,8 @@ and says which it is before doing any work.
 
 Before any merge, all of this has to hold on the exact commit being merged:
 
-- the review is clean and the change was verified. `--no-review` skips the
+- the review is clean and the change was verified. If the base branch was
+  merged in without conflicts since the review, only the verify runs again. `--no-review` skips the
   review, never the verify. If part of the change could not be checked where
   it ran, such as a live integration, it can still merge, and the report says
   what was not checked
@@ -119,7 +120,8 @@ and PR as they are when:
 - verification fails twice, or nothing could be checked
 - a check has been pending for 60 minutes
 
-`/autopilot --resume` carries on where it stopped, with the same caps.
+`/autopilot --resume` carries on where it stopped, and the passes
+already used still count. If you set your own caps, pass them again.
 `/autopilot --abort` closes the run.
 
 It never bypasses branch protection, approves its own PR, marks a draft ready,
@@ -143,7 +145,8 @@ failure pass.
 - **Films** only an app running on your own machine, and is told to use
   throwaway data. The bundled recorder opens only a local address and blocks
   the page's web requests to other hosts, unless one is allowed by name. It
-  cannot block what your app's own server or a WebSocket connects to. The
+  cannot block what your app's own server or a WebSocket connects to, or a
+  local address that redirects to another host. The
   video is uploaded to the PR on GitHub, where anyone who can see the PR can
   watch it, and GitHub does not let you delete an upload. In a cloud session
   it goes to you instead.
