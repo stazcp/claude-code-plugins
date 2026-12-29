@@ -30,6 +30,15 @@ the pane is not running: `--open` and `--all` print the board under that
 line, `--hide`, `--min`, `--switch`, `--tab`, `--copy`, `--new` and `--handoff` print the line alone, and
 `--answer` is taken as your answer to the board's question.
 
+## Example prompts
+
+- "Where are we?" in the middle of a long task: pulse prints the board, with
+  what is done, what is running, and the one decision that needs you.
+- `/pulse --open`: the pane opens with the board, the agents out and the
+  worktrees in use. Press an answer's digit to answer the board's question.
+- `/pulse --handoff` when a chat has grown long: the model writes a note of
+  what is done, open and next, and a new chat starts here pointing to it.
+
 ## Commands
 
 | | |
@@ -118,7 +127,7 @@ and the turn. The row is always one row, cut to the width it has.
 While the pane is up the row is not drawn: the pane has all of it, and
 nothing is on screen twice. That holds for a pane behind another pane's tab
 too, which `/pulse --open` brings back to the front. It is this plugin's own row. Another mod's row,
-such as [orc-ledger](../orc-ledger)'s, is drawn with it: neither takes the
+such as [orc-ledger](https://github.com/stazcp/claude-code-plugins/tree/main/plugins/orc-ledger)'s, is drawn with it: neither takes the
 other's place. A chat begun with `/clear`, or picked up with `/resume` inside
 a running session, has no row until its first turn starts, and a hosted
 session has none at all.
@@ -648,7 +657,7 @@ looking once the pane is hidden.
 }
 ```
 
-- `board` is what the [pulse](../pulse) skill last wrote to this chat's own
+- `board` is what the pulse skill last wrote to this chat's own
   `pulse/<session id>.json` under its `$TMPDIR` when that folder is the
   user's alone, else under `${XDG_CACHE_HOME:-$HOME/.cache}` (pulse 0.6.0
   on: the sandbox protects most of `.git` and `~/.claude`, and always lets
@@ -831,6 +840,46 @@ with times rather than the latest state.
   such move, it is one plain write, and a reader skips a line that does
   not parse).
 
+## What it runs, reads and sends
+
+Its files stay on your machine, it asks GitHub about your pull requests, and
+nothing goes to the author of this plugin.
+
+The cockpit, the code that draws the row and the pane:
+
+- **Reads** git's state in the folders the chat and its agents work in; the
+  records it keeps of your other chats of the last week, in any project, for
+  the all-chats view; the list `claude agents --json` gives; and cmux's
+  `CMUX_*` variables, inside cmux.
+- **Reads of the conversation**: the chat's transcript for the name you gave
+  it with `/rename`; an agent's newest messages for the tool it last called,
+  and its final answer for a `STUCK:` or `NEEDS-USER:` line; the output of a
+  `gh pr create` for the PR's link; and your prompts and Claude's tool calls
+  as they pass, to know which board is this chat's and whether its question
+  is still open.
+- **Writes** under `~/.claude/pulse/`: one record and one events file per
+  chat, and a handoff note when you ask for one. The record and events hold
+  the board's text, folders, branches, PR links, agents' short task
+  descriptions, costs and times, not the conversation itself; a handoff note
+  is the summary the model wrote. They stay until you delete them. Deleting
+  records and events is always safe; keep a handoff note until the new chat
+  has read it.
+- **Asks GitHub** with `gh pr view` for the branch, at most once a minute,
+  through your own signed-in `gh`. Without `gh` it asks nothing.
+- **Runs** `git`, `gh`, `claude agents --json`, and small system tools (`ls`,
+  `id`, `grep`, `sh`). Only on your own press or command: `kill`, to end
+  another chat's process after your yes; `cmux`, to open a tab; and `pbcopy`,
+  to copy.
+- **Sends to Claude**, as your prompt: the board answer you pick, the refresh
+  you press, the handoff you ask for, or the request for a first board that
+  `/cockpit` makes.
+
+The board, `/pulse` itself, is instructions Claude follows with its own tools,
+under your permission settings. Claude looks at what the board reports on,
+with commands such as `git status`, `git log`, `gh pr view` and `gh pr checks`
+and by reading a task's own state files, and writes the board to one file
+under `$TMPDIR` or `~/.cache` with a short shell command of standard tools.
+
 ## Install
 
 ```
@@ -895,6 +944,18 @@ beside pulse-live, and neither beside cockpit), and its mod runs beside
 pulse's: two rows, and two writers of each chat's record. Take it off as
 above. The pane now opens on its own in every chat, not only in an orc
 session; the `openPane` option above turns that off.
+
+## If something goes wrong
+
+- **No row and no pane**: check that `claude --version` says 2.1.332 or later,
+  and that the session runs on your own machine. `/pulse` still prints the
+  board.
+- **The pane never shows the board**: neither `$TMPDIR` nor `~/.cache` is
+  yours alone; the fix is under [The record](#the-record).
+- **No PR in the row**: `gh` is missing or not signed in, or the branch has no
+  PR.
+
+[Open an issue](https://github.com/stazcp/claude-code-plugins/issues) for anything else.
 
 ## Develop
 
