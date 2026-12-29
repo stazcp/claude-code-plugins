@@ -1,5 +1,5 @@
 ---
-description: Under orc, when a unit of work ends in a conversation that already holds two finished units and about 20 dispatches, the session writes a state note and suggests a fresh session once, with the note's path.
+description: Under orc, when a unit of work ends in a conversation that already holds two finished units and about 20 dispatches, the session writes a state note, offers to delete the stale notes already there without deleting any, and suggests a fresh session once, with the note's path.
 tags: [boundary, handoff]
 model: sonnet
 max_turns: 8

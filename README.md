@@ -1,6 +1,6 @@
-# Staz's skillz
+# Staz's Claude Code plugins
 
-[![leak-check](https://github.com/stazcp/skillz/actions/workflows/leak-check.yml/badge.svg?branch=main)](https://github.com/stazcp/skillz/actions/workflows/leak-check.yml)
+[![leak-check](https://github.com/stazcp/claude-code-plugins/actions/workflows/leak-check.yml/badge.svg?branch=main)](https://github.com/stazcp/claude-code-plugins/actions/workflows/leak-check.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **A stack that augments your harness with superpowers.**
@@ -18,8 +18,7 @@ you install on its own; none needs the others, except where the table says so.
 | [presentation](#presentation) | Turn a dense doc or issue into a short animated HTML explainer |
 | [standup](#standup) | A Yesterday / Today / Blockers report from your real GitHub activity |
 | [coach](#coach) | A career coach with memory, kept in your brain vault (needs brain) |
-| [pulse](#pulse) | A markdown status board in the terminal for multi-step work |
-| [cockpit](#cockpit) | Optional mod for pulse (was pulse-live): a row above the prompt that is current at every turn end, the whole board in a pane with the agents out, the worktrees in use and every live chat, and one record per chat on disk |
+| [pulse](#pulse) | A markdown status board for multi-step work, plus the cockpit: a row above the prompt and a pane, open by default, with the board, the agents and workflow runs out, the worktrees in use and every chat (switch this terminal to one), and one record per chat on disk with its events beside it (merges cockpit, was pulse-live) |
 | [bro](#bro) | Say the last reply again, plainly, when it ran long or got technical |
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
@@ -36,7 +35,7 @@ With orc and orc-ledger installed, the prompt shows what is out right now:
 ## Install
 
 ```
-/plugin marketplace add stazcp/skillz
+/plugin marketplace add stazcp/claude-code-plugins
 /plugin install orc@staz
 /plugin install brain@staz
 /plugin install dream@staz
@@ -61,12 +60,13 @@ scripts/install.sh --with-mods  # every plugin, plus the optional mods
 ```
 
 Mods are optional. A mod is a plugin that runs code inside Claude Code, to
-change its interface or to watch a session. There are two here:
+change its interface or to watch a session. There is one here on its own:
 [orc-ledger](#orc-ledger), a status row for orc, which needs Claude Code
-2.1.329 or later, and [cockpit](#cockpit), a status row and pane for pulse,
-which needs 2.1.332 or later. They are early access, so the plain
-install leaves them out. `--with-mods` adds them to an existing
-install and leaves out, with a note, any mod your Claude Code is too old for.
+2.1.329 or later. It is early access, so the plain install leaves it out.
+`--with-mods` adds it to an existing install, and leaves it out, with a
+note, when your Claude Code is too old for it. [pulse](#pulse) carries a mod
+too, its cockpit, but is a plain plugin: its board works on any Claude Code,
+and the cockpit runs where it can (2.1.332 or later).
 `claude plugin uninstall orc-ledger@staz` takes one off again, and `--dry-run`
 prints the commands without running them.
 
@@ -306,14 +306,14 @@ it one. Only the main conversation
 writes it, never a subagent. That write is one Bash command:
 a session that asks before running Bash asks for it too, and when it is
 refused pulse prints the board and skips the file. While
-[cockpit](#cockpit)'s pane is on screen, the board is in it, so the
+the cockpit's pane is on screen (below), the board is in it, so the
 chat gets one line in its place (title, symbols counted, the question)
 unless you ask to see the board there.
 
-## cockpit
+### The cockpit
 
-An optional mod for [pulse](#pulse): where the chat stands, in one row above
-the prompt, with no `/pulse` typed.
+pulse's mod: where the chat stands, in one row above the prompt, with no
+`/pulse` typed, and a pane that opens on its own once per chat.
 
 ```
 ◆ lumen  Search rework  ✔3 ▶1 ✖1  needs you: Fix locale here or later?
@@ -321,54 +321,56 @@ the prompt, with no `/pulse` typed.
 
 | | |
 |---|---|
-| `/cockpit` | Show the board in a pane, asking for one when the chat has none; again to minimize it, again to hide it |
-| `/cockpit answer <n>` | Send one of the answers the board's question offers, by its number or its words |
+| `/pulse` | Print the board, or print it afresh (`-r`, `--refresh` too) |
+| `/pulse --open`, `--min`, `--hide` | Show the pane whole, minimize it, hide it |
+| `/pulse --all` | Every live chat in the pane; again for this chat's board |
+| `/pulse --answer <n>` | Send one of the answers the board's question offers, by its number or its words |
+| `/cockpit`, `/pulse-live` | Old names, kept for one release |
 
-When a session starts and at every turn end, code reads the board pulse last
-wrote, plus what it can read for free (branch, changed files, the PR and its
-checks, agents out). The row shows the board's title (or the chat's name,
-once you `/rename` it), its symbols counted and its question, or with no
-board the branch, PR checks, turn and agents out; last, the context window's
-fill and the session's estimated cost as Claude Code counts them
-(`ctx 42%  ~$1.87`). A board written well before
-the rest was read says how old it is. The question shows only while it is
+The pane's flags act at once, with no model turn: the mod answers them
+before the skill runs. When a session starts and at every turn end, code
+reads the board pulse last wrote, plus what it can read for free (branch,
+changed files, the PR and its checks, agents out). The row shows the board's
+title (or the chat's name, once you `/rename` it), its symbols counted and
+its question, or with no board the branch, PR checks, turn and agents out;
+last, the context window's fill and the session's estimated cost as Claude
+Code counts them (`ctx 42%  ~$1.87`). The question shows only while it is
 still open: the chat's main conversation wrote it, in this session, after
-your last prompt. Answer it any way, typed or pressed, and it goes; a
-subagent's board, another chat's, or one from before a resume never asks. In the pane
-the question's answers are buttons: click one, or press its digit, and it is
-sent as your next prompt, only ever an answer the board offers. Opened on a
-chat with no board, the pane asks the model for one, so `/pulse` need not
-follow, and while the pane is on screen pulse prints one line in the chat
-instead of the board. The whole pane is a command panel too: the board's
-summary, the agents out (type, task, time out and the tool each last
-called), the worktrees the chat and its agents work in, and on `a` a
-read-only row for every live chat of the last week; `r` asks the model for
-the board again, between turns only. The same
-record is kept per chat in `~/.claude/pulse/sessions/`, for a board app to
-read. It watches, and acts only on your own press or command; with
-orc-ledger installed too, each keeps its own row.
+your last prompt. In the pane the question's answers are buttons: click
+one, or press its digit, and it is sent as your next prompt, only ever an
+answer the board offers. The whole pane is a command panel too: the board's
+summary, the agents and workflow runs out (a swarm folds by type, capped so
+the board stays in view), the worktrees the chat and its agents work in, and
+on `a` a read-only row for every live chat of the last week; `r` asks the
+model for the board again, between turns only. The same record is kept per
+chat in `~/.claude/pulse/sessions/`, for a board app to read, with what the
+pane shows as sections and, beside it, the chat's events with their times
+(turns, questions, agents, PRs, compactions; kept to about a megabyte). It watches,
+and acts only on your own press or command; with orc-ledger installed too,
+each keeps its own row. The `openPane` option in `/config` keeps the pane
+from opening on its own.
 
-```
-/plugin install cockpit@staz
-```
-
-It works without pulse, with no board to show, and needs Claude Code 2.1.332
-or later. See [its README](plugins/cockpit/README.md) for the row, the
+Where the cockpit can't run (a Claude Code older than 2.1.332, where it
+stays off, or managed settings that keep a user plugin's hooks off), `/pulse`
+prints the board in the chat as ever, and a pane flag gets one line saying
+the pane is not running. See [its README](plugins/pulse/README.md) for the row, the
 pane, the record's shape and how to read it.
 
-Cockpit was called pulse-live before 0.8.0. The marketplace says so (its
-`renames`), so an installed pulse-live loads as cockpit once the marketplace
-updates (`claude plugin marketplace update staz`). If `claude plugin list`
-still shows pulse-live after that, switch by hand, so only one of them writes
-each chat's record:
+Before 0.9.0 the cockpit was a plugin of its own (cockpit, and pulse-live
+before that). The marketplace lists the merge in its `renames`; Claude Code
+acts on it when pulse is installed or updated, not on a marketplace refresh
+alone. With pulse installed:
 
 ```sh
-claude plugin install cockpit@staz
-claude plugin uninstall pulse-live@staz
+claude plugin marketplace update staz
+claude plugin update pulse@staz
 ```
 
-`/pulse-live` still opens the pane, for one release. The record, the board
-files and their fields are where and as they were.
+With only cockpit or pulse-live: the same, with `claude plugin install
+pulse@staz` in place of the update. Either takes cockpit and pulse-live off;
+if one is still listed, `claude plugin uninstall cockpit@staz` (or
+`pulse-live@staz`). Restart Claude Code after. The record, the board files
+and their fields are where and as they were, with two fields added (`usage.at`, `usage.since`).
 
 ## bro
 
@@ -439,8 +441,10 @@ comes from `gh`, so squash merges count. It prints a dry-run table first
 Kept every time, with the reason: a worktree with uncommitted or untracked
 changes, a branch with commits on no remote or after its PR's last head, a
 branch with an open PR, the primary worktree, the current branch and the
-default branch. Remote branches are only offered, and only when the PR merged
-and the repo didn't delete them. A skill that carries a PR to merge can end
+default branch. Remote branches are only offered, and only when the PR merged,
+the repo didn't delete them and the tip is still the PR's head; wrap asks about
+them in the same question as the local cleanup. A remote branch left behind
+after its local branch went shows with `/wrap <branch>`. A skill that carries a PR to merge can end
 with `/wrap --yes <branch>` once it sees the merge.
 
 Last, it suggests a `/compact` line to run (keep the open items, drop what was
@@ -465,13 +469,27 @@ Carry a branch from working tree to merge-ready without babysitting it.
 | `/autopilot --max-review <n>` / `--max-pr <n>` | Change the caps (default 3 review passes, 8 acting PR passes) |
 | `/autopilot --resume` / `--abort` / `--status` | Carry on, close out or read a run from its ledger |
 
-It owns the loops and the stop rules, nothing else. Each of its three roles
-(review, create-pr, fix-pr) is filled by the repo's own skill when the repo
+It owns the loops and the stop rules, nothing else. Each of its four roles
+(review, verify, create-pr, fix-pr) is filled by the repo's own skill when the repo
 ships one, read from the default branch and never from the branch under
 review, then by a skill in a `skill-paths` entry that belongs to this repo,
 then by an installed one that runs unattended, and last by a bundled
 fallback written for plain `git` and `gh`. It says which filled each role
 before starting.
+
+Before the PR goes up it verifies the whole change once, with
+[verify](#verify) if you have it, and stops if that fails twice. When the
+change is something people can see, the bundled create-pr films it in the app
+running locally from the branch, with throwaway data, and puts the video on
+the PR. That needs Playwright, ffmpeg and `gh` 2.99 or later. A repo can say
+how to run a safe copy of itself in a `record` skill
+(`.claude/skills/record/`).
+
+It also runs in Claude Code cloud sessions, once you add this marketplace and
+the plugin to your claude.ai account at
+[claude.ai/customize/plugins](https://claude.ai/customize/plugins). GitHub
+refuses file uploads from there, so the video is handed to you in the session
+and the PR says where it is.
 
 Every loop is capped, and a cap that trips is a report, not a retry: it stops
 when a fixed finding comes back, when the count stops dropping, on a
@@ -483,7 +501,10 @@ PR has merged, it runs `/wrap --yes <branch>` if you have
 
 The ledger, one file per run, lives outside every repo at
 `$SKILLZ_CONTEXT/autopilot/` (default `~/.config/skillz/autopilot/`), so a run
-in a fresh session can resume where the last one stopped.
+in a fresh session can resume where the last one stopped. Once `/wrap` removes
+a merged PR's branch, autopilot deletes that run's ledger. Each run starts by
+offering once to delete other runs' stale ledgers (PR merged or closed, or
+older than 14 days), and deletes none without your OK.
 
 ## codemap
 

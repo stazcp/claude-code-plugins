@@ -58,7 +58,7 @@ with or without it.
 ## Install
 
 ```
-/plugin marketplace add stazcp/skillz
+/plugin marketplace add stazcp/claude-code-plugins
 /plugin install orc@staz
 /plugin install orc-ledger@staz
 ```

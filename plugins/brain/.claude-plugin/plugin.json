@@ -3,7 +3,7 @@
   "version": "0.1.3",
   "description": "Save notes to, and recall them from, your Obsidian vaults: one vault per job plus a personal one, each with its own house rules.",
   "author": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
-  "homepage": "https://github.com/stazcp/skillz",
-  "repository": "https://github.com/stazcp/skillz",
+  "homepage": "https://github.com/stazcp/claude-code-plugins",
+  "repository": "https://github.com/stazcp/claude-code-plugins",
   "license": "MIT"
 }

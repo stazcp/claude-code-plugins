@@ -4,7 +4,7 @@ Each skill plugin has a `claude plugin eval` suite under `plugins/<name>/evals/`
 (skill fires on its trigger, the output has the right shape, the never-post /
 never-publish rails hold). A mod has unit tests in place of evals: run
 `claude plugin validate plugins/<name>` and `claude plugin test
-plugins/<name>` for orc-ledger and cockpit (CI does not run these yet). Fixtures are built by each
+plugins/<name>` for orc-ledger and pulse's cockpit (CI does not run these yet). Fixtures are built by each
 case's `fixture.sh`, so pass `--scaffold`:
 
 ```sh
@@ -27,10 +27,14 @@ repo; its script also has unit tests, `python3 -m unittest discover -s
 plugins/wrap/tests`. autopilot needs `--allow-tools Write Bash`: Bash for git
 and the offline `gh` stand-in its fixtures put in `bin/gh` (no case talks to
 GitHub), Write for its run ledger under the temp HOME; its fixtures have the
-same real-home guard. pulse needs `--allow-tools Bash` to write its board file
+same real-home guard. Its cases about verifying and PR videos share one
+fixture, `evals/_shared/web-app.sh`, whose header lists the variants and what
+the sandbox makes it fake: no browser runs there, so they show that the skill
+films, delivers and stops when it should, not that a video looks right. To
+check that, run `scripts/film.mjs` on a real app. pulse needs `--allow-tools Bash` to write its board file
 into the fixture repo's git directory, or outside git under the temp HOME;
 where the sandbox refuses that write, the case grades the call and that the
-reply stays the board alone. The one line pulse prints when the cockpit
+reply stays the board alone. The one line pulse prints when its cockpit
 pane is on screen has no case: the eval runs no session-start hook to stand
 in for the mod's record, and its sandbox refuses the board write that line
 depends on. `plugins/pulse/tests/board-command.sh` covers it instead: it runs

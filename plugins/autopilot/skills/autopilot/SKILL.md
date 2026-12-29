@@ -2,8 +2,9 @@
 name: autopilot
 description: >-
   Carry a branch from working tree to merge-ready without babysitting it —
-  review until the findings stop, raise the PR with whichever create-pr skill
-  the repo owns, then work the PR's reviewers and CI until nothing is left.
+  review until the findings stop, verify the change, raise the PR with whichever
+  create-pr skill the repo owns (the bundled one adds a video when people can
+  see the change), then work the PR's reviewers and CI until nothing is left.
   Capped and instrumented, so it stops and says why rather than circling, and
   a human resumes or breaks it. Never merges unless --auto-merge; once the PR
   has merged, cleans up its branch and worktree with /wrap if that is
@@ -20,6 +21,7 @@ honestly stuck:
 
 ```text
 1. review    review the change, fix findings, review again   until clean
+             then verify the whole change, once
 2. create    raise the PR with the repo's own create-pr skill
 3. carry     work the PR's reviewers, comments and CI        until mergeable
 ```
@@ -44,7 +46,8 @@ point below that names it — not up front, and not never.
 | `fingerprints.md` | The first pass that returns findings. Recurrence, partial fixes, stalls. |
 | `carrying.md` | Phase 3 starts — or §0, on a pr-only run, for the worktree ladder. The detail behind the status table, and merging. |
 | `ledger.md` | You first write the ledger, or a `--resume` / `--abort` / `--status` flag was passed. |
-| `fallback/*.md` | Only when §1 resolved that role to the bundled fallback. |
+| `cloud.md` | A `gh` command is refused because GraphQL is not available, as in Claude Code cloud sessions. |
+| `fallback/*.md` | Only when §1 resolved that role to the bundled fallback (`recording.md`: when `create-pr.md` sends you there). |
 
 ## The rule that makes it safe to leave running
 
@@ -82,7 +85,7 @@ has answered.
    ordinary way this happens, so nothing about the checkout overrides this
    row — and **the uncommitted files in that checkout are not the change.
    Never commit them onto somebody else's PR.** `carrying.md` has the rest of
-   the path: what to record for the two roles this run does not fill, and the
+   the path: what to record for the three roles this run does not fill, and the
    ladder for getting the worktree.
 2. **Otherwise, on the default branch** → stop. There is nothing to carry.
    Offer to create a branch; do not create one silently, because the branch
@@ -92,18 +95,19 @@ has answered.
    the working tree and fixing a finding is cheaper before it is a commit.
 
 Then open the ledger (§8) and record the ground, so a resume in a fresh session
-knows what this run is.
+knows what this run is. Before that first write, sweep the folder for other
+runs' stale ledgers (§8, *Stale ledgers*).
 
 ## 1. Resolve the repo's skills
 
-**Read `resolving.md` and follow it.** Three roles have to be filled — review,
-create-pr, fix-pr — each resolved from the repo first, your `skill-paths` second, the
+**Read `resolving.md` and follow it.** Four roles have to be filled — review,
+verify, create-pr, fix-pr — each resolved from the repo first, your `skill-paths` second, the
 bundled fallback last. It also carries the rule about which branch a
 repo-local skill may be read from, which is a security boundary rather than a
 preference.
 
 Resolve **once**, at the start, and record what filled each role in the
-ledger. Report the three in one line before starting work: a run that used the
+ledger. Report the four in one line before starting work: a run that used the
 bundled fallback where the user expected the repo's own skill produces a PR
 they did not want and cannot explain.
 
@@ -161,13 +165,31 @@ A pass is one full review plus the fixes it triggered. Increment
 each. The count is what makes §4 enforceable across a resume, and a resumed
 run that restarts at zero has no cap at all.
 
+### Then verify it, once
+
+A clean review says the code reads right. **Before going to §3, run the verify
+role over the whole change**, whether the review ran or `--no-review` skipped
+it, and route on its last line:
+
+| Verdict | What autopilot does |
+|---|---|
+| `VERIFIED: yes` | Go to §3. |
+| `VERIFIED: partial` | Go to §3, and carry what was not verified into the PR body and the report. |
+| `VERIFIED: no`, a check of the change failed | Fix it as you would a finding and verify once more. A second `no` is a stop (§4). |
+| `VERIFIED: no`, nothing could be checked | Stop (§4), and say what was missing. |
+
+Record the verdict in the ledger. A resume does not verify again unless the
+change has moved since. Hand the report to §3 so the PR can say how the change
+was checked, and so nothing in create-pr repeats it.
+
 ## 3. Phase 2 — raise the PR
 
 Commit the work if it is not committed, then hand the whole job to the
 **create-pr role** resolved in §1. Pass through `--draft` if it was given.
 
 **Do not write the PR title or body yourself**, and do not fall back to a bare
-`gh pr create` because the resolved skill is long. The repo's conventions —
+`gh pr create` because the resolved skill is long. The bundled create-pr also records a
+video when the change is one people can see. The repo's conventions —
 title format, template sections, labels, attribution, where a receipt goes —
 are the entire reason that skill exists, and a PR that skips them is one the
 user has to rewrite by hand.
@@ -190,6 +212,7 @@ is the real reason a run should end.
 | **A finding came back** at the same location after you fixed it, or the same claim turns up at a **third** location | Either the fix did not take or the reviewer is wrong, and you cannot tell which from inside the loop. `fingerprints.md` draws the line between a recurrence and a partial fix. |
 | **The count stopped dropping** across two consecutive passes — `stalled_passes` reaches 2 | Fixes are generating findings as fast as they clear them. More passes make the diff larger, not cleaner. |
 | **A never-guess finding** — security, authentication, privacy, billing, data loss or migration, concurrency, or a change to a public contract | These are wrong in ways tests do not catch and reviewers do not always spot. Surface it in the reviewer's own words; do not pre-judge it. |
+| **Verify said `no` twice**, or could check nothing | The change does not do what it says, or nobody can show that it does. A PR would hand that to a reviewer to find out. |
 | **The fix is out of scope** — it needs files this branch does not touch, or contradicts something the user said this session | Widening silently is how a small PR becomes unreviewable. |
 | **Two reviewers disagree** | Pick a side and you have decided an argument you were not party to. |
 
@@ -293,8 +316,13 @@ finished.
 
 **Never run wrap on a PR that has not merged** — not on `needs-merge`, not on
 `pending-auto-merge`, not on `closed`. Merge-ready is not merged, and wrap on
-a closed PR removes a branch the user may still want to reopen. Record what
-wrap did, or why it did not run, in the ledger's `cleanup` field.
+a closed PR removes a branch the user may still want to reopen.
+
+**Once wrap reports the branch removed, delete this branch's ledger** and say
+so in one line. A merged PR has nothing to resume, so the ledger has done its
+job. If wrap kept the branch, or did not run, keep the ledger at
+`phase: done`; a later run's sweep (§8, *Stale ledgers*) offers it, since its
+PR has merged.
 
 ## 8. The ledger — what makes a resume possible
 
@@ -326,6 +354,22 @@ crashes mid-phase should be resumable from the ledger alone.
 and `--status`. Read it before the first write, and whenever one of those
 flags was passed.
 
+### Stale ledgers
+
+When a run starts (not on `--status`, which touches nothing), list the other
+ledgers in the `autopilot/` folder and, in the run's first report, offer once
+to delete the stale ones, one line each with its age: a ledger is stale when
+its branch's PR is merged or closed, or when it is older than 14 days (by the
+file's modified time, which every pass rewrites). Match a ledger to its PR by
+the `repo` and `pr` in its front matter, or by flattening the repo's PR branch
+names (`gh pr list --repo <repo> --state all --json headRefName,state`, each
+`/` as `-`) and comparing with the filename; never rebuild a branch from a
+filename. A ledger no PR matches is listed as unmatched, and stale only past
+14 days. Never delete one without the user's OK. `--yes` is not that OK: it
+is what autopilot passes to `/wrap` for this run's own branch, and says
+nothing about other runs' ledgers. Do not wait on the answer; carry on with
+the run and delete only the ones the user says yes to.
+
 ## 9. Reporting
 
 One line at each phase boundary, and nothing in between unless something
@@ -334,9 +378,10 @@ it work.
 
 ```text
 autopilot · acme/widgets · me/retry-budget
-  roles      review: bundled · create-pr: widgets/.agents (from main) · fix-pr: bundled
+  roles      review: bundled · verify: installed · create-pr: widgets/.agents (from main) · fix-pr: bundled
   review     3 findings over 2 passes — 2 fixed, 1 dismissed (the symlink one; install.sh already moves it aside)
-  pr         #42 raised — https://github.com/acme/widgets/pull/42
+  verify     yes — retry.test.js covers the new cap, 14 passing
+  pr         #42 raised — https://github.com/acme/widgets/pull/42 (no video: nothing on screen changed)
   carry      2 acting passes over 40m — fixed a lint failure, replied to the review bot's null-check finding
   stopped    merge-ready. Nothing will land it on its own: gh pr merge 42 --squash
 ```
@@ -346,6 +391,7 @@ A run that saw the PR merge ends on the cleanup instead:
 ```text
   merged     #42 merged by a teammate, 14:05
   cleanup    /wrap --yes me/retry-budget — removed the worktree and the local branch
+  ledger     deleted acme--widgets--me-retry-budget.md
 ```
 
 - **Lead with the cause.** "The same finding came back after being fixed in

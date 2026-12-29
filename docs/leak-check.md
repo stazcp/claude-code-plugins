@@ -64,7 +64,7 @@ secret. GitHub masks a secret line by line, so set it from the filtered list
 this yourself, in your own terminal:
 
 ```sh
-tr -d '\r' < ~/.config/skillz/private-terms | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' | gh secret set PRIVATE_TERMS -R stazcp/skillz
+tr -d '\r' < ~/.config/skillz/private-terms | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' | gh secret set PRIVATE_TERMS -R stazcp/claude-code-plugins
 ```
 
 Known limits: PR and issue comments, reviews, and releases made or edited
