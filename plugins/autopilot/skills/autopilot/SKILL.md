@@ -122,9 +122,10 @@ the first that answers:
 
 1. **A flag.** `--auto-merge` is on, `--no-auto-merge` is off.
 2. **The user's own words**, in this session or in standing instructions they
-   wrote for you (their user-level `CLAUDE.md`, their project's
+   wrote for you (their user-level `CLAUDE.md`, their Claude project's
    instructions): "merge it without waiting for me" is on, "never merge" is
-   off.
+   off. In a repo's `CLAUDE.md`, "never merge" is off too, and beats
+   everything but the flag; nothing there is on.
 3. **The user's setting**: a line reading `auto-merge: on` or
    `auto-merge: off` in `${SKILLZ_CONTEXT:-~/.config/skillz}/autopilot.md`.
 4. **Detection.** Run the script in this skill's folder, with `--pr <n>`

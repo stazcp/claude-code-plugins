@@ -30,7 +30,10 @@ GitHub), Write for its run ledger under the temp HOME; its fixtures have the
 same real-home guard. Its cases about verifying and PR videos share one
 fixture, `evals/_shared/web-app.sh`, whose header lists the variants and what
 the sandbox makes it fake: no browser runs there, so they show that the skill
-films, delivers and stops when it should, not that a video looks right. To
+films, delivers and stops when it should, not that a video looks right. The video
+they hand over is `docs/eval-media/autopilot-orders.mp4`, kept out of the plugin
+folder because the plugin directory holds a plugin with a video in it for
+manual review. To
 check that, run `scripts/film.mjs` on a real app. Its cases about who merges
 share `evals/_shared/merge-pr.sh`; the script that decides has unit tests,
 `python3 -m unittest discover -s plugins/autopilot/tests`. pulse needs `--allow-tools Bash` to write its board file

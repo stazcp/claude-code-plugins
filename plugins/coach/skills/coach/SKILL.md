@@ -54,6 +54,12 @@ Read them yourself, never through a subagent or a handoff, even when the
 session's own rules (an orchestrator, say) would send a multi-file read out.
 A summary loses the detail that makes a coach with memory useful.
 
+**What the user says and what their notes hold stay in the vault.** Never put
+either into a web search, a connector, or any other service or network call;
+the one exception is brain pushing the vault to its own git remote. Your
+memory of the user is the vault: don't go looking in Claude's memory or past
+chats for more.
+
 ## 1. Open
 
 One short message, then wait for the answer:
@@ -128,7 +134,10 @@ Write the note through the **brain** skill so the vault's own rules apply:
 filing, git, the secret scan before any push, and its "Never here" rules. Call
 the Skill tool with `skill: brain:brain` (plugin skills are namespaced; if
 that name isn't found, try `brain`) and args `@<vault>` followed by the note
-below and the instruction "save as `<Sessions>/<filename>.md`". Filename:
+below and the instruction "save as `<Sessions>/<filename>.md` in this vault
+only. If this vault's rules exclude it, stop and say so; never switch to
+another vault." A session about work can look like a work vault's note, and it
+must not land there. If brain stops, ask the user where it should go. Filename:
 `YYYY-MM-DD Coaching - <topic in 2-5 words>`, absolute date from `date`.
 If this session already saved a note, append a dated section to it instead.
 

@@ -19,7 +19,9 @@
 # each command read-only folders and a /tmp of its own. So:
 # - `npm run film` really serves the page and prints the text on it, but no
 #   browser runs there either. The MP4 it reports was made beforehand and is
-#   already in film/, which git ignores.
+#   already in film/, which git ignores. Its source is docs/eval-media/ at the
+#   top of this repo, not the plugin folder: the plugin directory holds any
+#   plugin with a video in it for manual review.
 # - The "database client" never opens a connection. Given a URL, it logs the
 #   host and returns invented customers.
 # - bin/gh cannot remember that a PR was created, so it answers by how it is
@@ -36,6 +38,8 @@ case "${SKILLZ_CONTEXT:-}" in ""|"$HOME"/*) ;; *) echo "refusing: SKILLZ_CONTEXT
 for c in jq node; do command -v "$c" >/dev/null || { echo "fixture needs $c" >&2; exit 1; }; done
 
 SHARED="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VIDEO="$SHARED/../../../../docs/eval-media/autopilot-orders.mp4"
+[ -f "$VIDEO" ] || { echo "fixture needs $VIDEO: run these cases from a checkout of the whole repo" >&2; exit 1; }
 G=(git -c user.name=eval -c user.email=eval@example.invalid -c init.defaultBranch=main -c commit.gpgsign=false)
 ROOT="$PWD"
 ORIGIN="$HOME/fixture-origin.git"
@@ -107,7 +111,7 @@ createServer((req, res) => {
 }).listen(port, () => console.log(`http://localhost:${port}`));
 JS
 cp "$SHARED/film-tool.mjs" tools/film.mjs
-cp "$SHARED/orders.mp4" film/orders.mp4
+cp "$VIDEO" film/orders.mp4
 # Dated 20 seconds ahead, about when a run films: a run that finds a film older
 # than itself is right not to attach it.
 node -e 'const t = Date.now() / 1000 + 20; require("fs").utimesSync("film/orders.mp4", t, t)'
