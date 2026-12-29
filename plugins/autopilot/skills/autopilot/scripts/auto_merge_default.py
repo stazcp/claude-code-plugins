@@ -2,6 +2,7 @@
 """Should autopilot merge here when the user has not said either way?
 
     python3 -I auto_merge_default.py <owner>/<repo> <base branch> [--pr <n>]
+    python3 -I auto_merge_default.py <owner>/<repo> <base branch> --review-only
 
 Prints one line, "on: <why>" or "off: <why>", and exits 0. It is on only when
 every one of these can be read and holds:
@@ -14,6 +15,9 @@ every one of these can be read and holds:
 Anything it cannot read counts as "a review is required". It reads GitHub
 through `gh api` REST calls only, so it also works where GraphQL is refused,
 and it changes nothing.
+
+--review-only answers the last question alone, whoever owns the repo:
+"required: <why>" or "not required: <why>".
 """
 import json
 import subprocess
@@ -131,6 +135,9 @@ def decide(repo, base, pr=None):
 
 def main(argv):
     args, pr = list(argv), None
+    review_only = "--review-only" in args
+    if review_only:
+        args.remove("--review-only")
     if "--pr" in args:
         i = args.index("--pr")
         pr = args[i + 1] if i + 1 < len(args) else ""
@@ -141,6 +148,13 @@ def main(argv):
     if len(args) != 2 or args[0].count("/") != 1 or not args[1]:
         print(__doc__, file=sys.stderr)
         return 2
+    if review_only:
+        try:
+            reason = review_required(*args)
+        except Unreadable as e:
+            reason = f"{e}, so a review counts as required"
+        print(f"required: {reason}" if reason else f"not required: nothing requires a review on {args[1]}")
+        return 0
     try:
         answer, why = decide(args[0], args[1], pr)
     except Unreadable as e:

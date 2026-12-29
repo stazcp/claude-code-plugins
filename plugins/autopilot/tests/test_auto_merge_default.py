@@ -141,6 +141,16 @@ class AutoMergeDefault(unittest.TestCase):
         self.answers[f"{R}/rules/branches/release%2F1"] = {"body": []}
         self.check("on", "release/1", "octocat/widgets", "release/1")
 
+    def test_review_only_ignores_the_owner(self):
+        args = ("octocat/widgets", "main", "--review-only")
+        self.answers[R] = {"body": {"owner": {"login": "acme", "type": "Organization"}}}
+        self.check("not required", "nothing requires a review", *args)
+        self.answers[RULES] = pull_request_rule(required_approving_review_count=1)
+        self.check("required", "a ruleset requires a review", *args)
+        self.protect({"error": "Not Found (HTTP 404)"})
+        self.answers[RULES] = {"body": []}
+        self.check("required", "counts as required", *args)
+
     def test_usage(self):
         self.assertEqual(self.run_script("octocat").returncode, 2)
         self.assertEqual(self.run_script("octocat/widgets", "main", "--pr", "x").returncode, 2)

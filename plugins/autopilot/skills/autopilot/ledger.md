@@ -22,7 +22,8 @@ roles:
   create-pr: widgets/.agents/skills/create-pr (from origin/main)
   fix-pr: bundled fallback
 review_passes: 2        # or `skipped` under --no-review, or `n/a (pr-only run)` — never 0 for either
-verified: yes           # yes | partial | no, with the commit or `uncommitted` it was run on; n/a (pr-only run)
+verified: yes 3f2a91c   # yes | partial | no, and the commit it covers; n/a (pr-only run)
+reviewed_head: 3f2a91c  # the commit the last clean review covers; empty means not reviewed
 stalled_passes: 0       # consecutive passes with no net drop in open findings; stop at 2
 pr_passes: 1            # acting passes only; a poll that found nothing to do is not one
 started: 2026-09-21T14:40:00-07:00
@@ -36,6 +37,10 @@ stopped_reason: ""      # set when a cap or rule trips; the resume reads it
 | 1 | src/retry.ts:nextDelay:cap not applied after reset | fixed | 1 | |
 | 2 | install.sh:link_into:symlink clobbers real dir | dismissed | 1 | already moved aside, not clobbered |
 ```
+
+`verified` and `reviewed_head` say `uncommitted` until the work is committed.
+Replace that with the commit only if its content is exactly what was checked;
+after a rebase or any other edit, it is not.
 
 `roles` records what filled each role and, where a rung was skipped, why — a
 run that used a fallback when the user expected the repo's own skill is one
@@ -66,6 +71,8 @@ to be told apart:
   **A `--resume` on this does not restart the carry loop.** It reads the PR
   once and reports; only a PR that has moved since — a new finding, a check
   gone red, a commit that is not yours — goes back to `phase: carry`.
+  So does one that was `waiting for review` and now has it, when auto-merge
+  is on: that merge is what the run was waiting to do.
   Resuming into a loop over a PR that needs nothing spends a budget to
   confirm it.
 - **`stopped`** — a cap or a stop rule tripped, or `--abort` was passed.
@@ -83,7 +90,7 @@ around it.
 ## `--resume`
 
 Read the ledger for this branch, report in one line where it stopped and why,
-and carry on from `phase` — except `handed-back`, which is the one phase a
+and carry on from `phase`, with the ledger's `auto_merge` — except `handed-back`, which is the one phase a
 resume reads rather than continues, above.
 
 **The pass counts carry over.** A resume that resets them removes the cap,

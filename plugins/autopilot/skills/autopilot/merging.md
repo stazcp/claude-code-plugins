@@ -9,14 +9,18 @@ request for permission.
 
 All of it, read fresh, on one head commit:
 
-1. **The review is clean and verify passed on this head.** Commits pushed in
-   phase 3 were not in the phase 1 review. If the head has moved since, run the
+1. **The review is clean and verify passed on this head.** Compare it with
+   `reviewed_head` and `verified` in the ledger; a value that is missing or
+   still `uncommitted` counts as not done. Commits pushed in phase 3 were not
+   in the phase 1 review. If the head has moved since, run the
    review role over what changed and the verify role over the whole change, and
    triage findings as `SKILL.md` §2 says, under the same caps. A clean merge of
    the base branch needs only the verify. A pr-only run has had neither, so
    both run now, over the whole PR. `--no-review` waives the review, not the
    verify. `VERIFIED: partial` merges only when what was not checked could not
-   have been checked here, and the report says what that was.
+   have been checked here, and the report says what that was. **Something must
+   have run the change on this head**, a check or the verify; reading the diff
+   alone never merges.
 2. **Every check passed**, required or not. Skipped and neutral are fine;
    pending means wait for green, however long since the push. A check
    nothing will run on this PR is not pending: read the triggers in the
@@ -27,7 +31,21 @@ All of it, read fresh, on one head commit:
    or a step the PR itself says must happen before it merges, such as a
    migration to apply or a secret to set. If the user has not done that step,
    stop and name it.
-4. **The repo's own merge rules hold**, as written in its docs on the default
+4. **No required review is missing.** Ask, whatever turned auto-merge on:
+
+   ```bash
+   python3 -I <this skill's folder>/scripts/auto_merge_default.py <owner>/<repo> <base> --review-only
+   ```
+
+   On `required`, the PR needs `reviewDecision: APPROVED`. Where GraphQL is
+   refused there is no such field: it needs an approval of the current head by
+   someone other than its author, no change request standing, and a
+   `mergeable_state` other than `blocked`. Anything less, or unclear, is
+   missing. **Check this yourself rather than letting GitHub refuse**: it lets
+   an admin merge past the rule, silently.
+5. **The PR is the user's**, or `--auto-merge` was passed for it. Read its
+   author from the API now; the branch may have had someone else's PR.
+6. **The repo's own merge rules hold**, as written in its docs on the default
    branch. They can add conditions to this list, never remove one. The only
    exception is the next section.
 
@@ -67,13 +85,15 @@ Then read the state back, as `carrying.md` says.
 
 ## When the repo will not let it merge
 
-`reviewDecision` is `REVIEW_REQUIRED`, or the merge is refused for a missing
-review → **stop: waiting for review.** Nothing is wrong and there is nothing
+Condition 4 fails, or the merge is refused for a missing review → **stop: waiting for review.** Nothing is wrong and there is nothing
 to fix. End `phase: handed-back` and report it in those words, naming whose
 review is missing if the repo says:
 
 > #42 is waiting for review — everything else is green. The repo requires an
-> approval before it can merge. `/autopilot 42` once it has one.
+> approval before it can merge. `/autopilot 42 --auto-merge` once it has one.
+
+The flag is in that command because detection stays off where a review is
+required; leave it out when the user's setting or words turned auto-merge on.
 
 Refused for another reason → report GitHub's own message. Either way, **never
 go around the rule**: no `--admin`, no approving the PR yourself, no change to

@@ -57,7 +57,9 @@ in order — they are ordered by how little they disturb what is already there:
 ## `pending-auto-merge` — the status the flag changes
 
 The PR is merge-ready and something the repo owns is going to land it.
-Whether that is your business depends on what the user asked for:
+**First check for a missing required review** (`merging.md`, condition 4): an
+armed auto-merge waits for one forever, so that ends the run now as *waiting
+for review*. Otherwise, whether it is your business depends on auto-merge:
 
 - **Auto-merge on** → **keep looping** until a pass reports `merged`.
   The user asked you to see it land, and ending on `pending-auto-merge` would

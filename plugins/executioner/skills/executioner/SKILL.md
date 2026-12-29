@@ -87,7 +87,9 @@ everything you know, because it's the only context it gets:
   running app if it can be reached without the user's credentials. If it
   can't, it says so rather than faking a runtime check.
 - **Then shepherd it to a draft PR.** If a PR-shepherding skill is
-  installed (such as `/autopilot`), run it. Otherwise the worker does the
+  installed (such as `/autopilot`), run it as
+  `/autopilot --draft --no-auto-merge`: without the second flag it may merge.
+  Otherwise the worker does the
   loop itself: open a draft PR with the repo's PR skill or template, then
   fix CI failures and address every piece of review feedback until the
   done condition holds.
