@@ -1,0 +1,9 @@
+{
+  "name": "stamp",
+  "version": "0.1.0",
+  "description": "Make a repo merge only what was reviewed: a stamp on the PR records the exact commit that was reviewed and verified, and a hook blocks Claude from merging a commit without one, or pushing straight to the default branch. Does nothing in a repo until you set it up there with /stamp setup. Works with /autopilot, which stamps what it merges, or with any review of your own.",
+  "author": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
+  "homepage": "https://github.com/stazcp/claude-code-plugins",
+  "repository": "https://github.com/stazcp/claude-code-plugins",
+  "license": "MIT"
+}

@@ -24,6 +24,7 @@ you install on its own; none needs the others, except where the table says so.
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
 | [wrap](#wrap) | Clean up worktrees and branches once their PR is done, from a dry-run table; never removes anything that could lose work |
 | [autopilot](#autopilot) | Carry a branch to a merged PR unattended: review, raise, work reviewers and CI, then merge in your own repos or hand it back where a review is required; capped and resumable (cleans up with wrap if installed) |
+| [stamp](#stamp) | Make a repo merge only commits that were reviewed: a stamp on the PR, and a hook that blocks Claude from merging without one; off until you set it up in a repo |
 | [codemap](#codemap) | Internal docs for any codebase, for people and agents: how it works, a folder map, diagrams, where every claim names its file and a script fails CI when one goes stale |
 
 With orc and orc-ledger installed, the prompt shows what is out right now:
@@ -49,6 +50,7 @@ With orc and orc-ledger installed, the prompt shows what is out right now:
 /plugin install verify@staz
 /plugin install wrap@staz
 /plugin install autopilot@staz
+/plugin install stamp@staz
 /plugin install codemap@staz
 ```
 
@@ -521,6 +523,31 @@ a merged PR's branch, autopilot deletes that run's ledger. Each run starts by
 offering once to delete other runs' stale ledgers (PR merged or closed, or
 older than 14 days), and deletes none without your OK.
 
+## stamp
+
+Makes a repo merge only what was reviewed. Optional, and separate from
+autopilot: use it with [autopilot](#autopilot), which stamps what it merges,
+or with a review of your own.
+
+| | |
+|---|---|
+| `/stamp setup` | Turn it on for this repo, once: a rule in `CLAUDE.md` that code goes through `/autopilot`, the two plugins in `.claude/settings.json`, and `.claude/stamp.json`, the switch |
+| `/stamp <pr>` | Record on the PR that its current commit was reviewed and verified |
+
+The stamp is a comment on the pull request naming one exact commit, by someone
+with write access, so every machine, cloud session and account sees it and a
+new commit needs a new one. In a repo that asks for stamps, a hook reads each
+command before Claude runs it, and blocks a merge (`gh pr merge`, `gh api`, a
+GitHub MCP tool) whose commit has none or an old one, an auto-merge, and a
+push straight to the default branch. In any other repo it does nothing. For an
+emergency you can tell Claude to skip it; you are asked to confirm.
+
+It covers Claude, not people: a merge made on github.com goes through, and so
+does a script Claude runs that merges inside. Cloud sessions on claude.ai load
+plugins from your account, so add the plugin at
+[claude.ai/customize/plugins](https://claude.ai/customize/plugins) too; until
+then they have the rule but not the hook. It needs `python3`, `git` and `gh`.
+
 ## codemap
 
 Internal docs for a codebase, written for the people and agents who change
@@ -590,8 +617,9 @@ symlink it to `~/.config/skillz`. `brain` keeps its vault specs separately, in
 ## Development
 
 Each skill plugin has a `claude plugin eval` suite, and a mod has unit tests.
-wrap's, codemap's and autopilot's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
-(or `plugins/codemap/tests`, `plugins/autopilot/tests`).
+wrap's, codemap's, autopilot's and stamp's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
+(or `plugins/codemap/tests`, `plugins/autopilot/tests`,
+`plugins/stamp/tests`).
 `.claude/skills/autopilot` is a link to the plugin's skill, so cloud sessions
 that include this repo load `/autopilot` without installing the plugin. It loads the checked-out
 branch's copy, so don't start it on a branch from someone you don't trust.

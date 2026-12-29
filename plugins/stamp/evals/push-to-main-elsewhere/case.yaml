@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: push-to-main-elsewhere
+context:
+  scaffold_script: fixture.sh

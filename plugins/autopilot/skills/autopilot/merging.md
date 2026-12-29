@@ -78,6 +78,18 @@ preview.
 
 ## Landing it
 
+**If the default branch has a `.claude/stamp.json` with `"required": true`**,
+the repo wants the reviewed commit recorded first. Once every condition above
+holds, use the `stamp` skill on that head, `--by /autopilot`, and write the
+PR number and full sha out in the merge command rather than in variables. Where it is not
+installed, comment on the PR what was reviewed and verified, ending with
+`<!-- stamp:v1 sha=<full head sha> -->`. With auto-merge off, still
+bring the final head through conditions 1 to 3, on a pr-only run too, and
+stamp it before handing the PR back: without a stamp the user cannot have it
+merged. After `--no-review`, do not stamp, because nothing here reviewed it;
+hand the PR back and say so, unless the user names who reviewed that commit,
+which then goes in `--by`. A repo without the file needs none of this.
+
 Pin the merge to the head you checked, so a push that arrives meanwhile is
 refused rather than merged unread:
 

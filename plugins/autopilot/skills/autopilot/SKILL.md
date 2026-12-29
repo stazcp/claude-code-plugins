@@ -47,7 +47,7 @@ point below that names it — not up front, and not never.
 |---|---|
 | `resolving.md` | §1, always. Which skill fills each role, and the branch rule that makes that safe. |
 | `fingerprints.md` | The first pass that returns findings. Recurrence, partial fixes, stalls. |
-| `merging.md` | §1, only when auto-merge is on. What has to be true before a merge, and what a blocked one reports. |
+| `merging.md` | §1, only when auto-merge is on or the repo has a `.claude/stamp.json`. What has to be true before a merge, and what a blocked one reports. |
 | `carrying.md` | Phase 3 starts — or §0, on a pr-only run, for the worktree ladder. The detail behind the status table, and merging. |
 | `ledger.md` | You first write the ledger, or a `--resume` / `--abort` / `--status` flag was passed. |
 | `cloud.md` | A `gh` command is refused because GraphQL is not available, as in Claude Code cloud sessions. |
@@ -326,11 +326,12 @@ already moved the lines.
 ## 7. Merging — in the user's own repo, or when they said so
 
 **With auto-merge off, autopilot never merges.** A merge-ready PR is the end of
-the run. Report it, name what is holding it, and stop:
+the run (in a repo with a `.claude/stamp.json`, stamp it first: `merging.md`,
+*Landing it*). Report it, name what is holding it, and stop:
 
 > #4812 is merge-ready — CI green, every thread resolved, approved on the
 > current head. Nothing will land it on its own. Merge when you are happy:
-> `gh pr merge 4812 <the repo's strategy>`
+> `gh pr merge 4812 <the repo's strategy> --match-head-commit <full sha>`
 
 **With auto-merge on** (§1, *Settle auto-merge*) the run lands it, and does not
 ask first. Where the repo owns the merge, let that machinery work; where
