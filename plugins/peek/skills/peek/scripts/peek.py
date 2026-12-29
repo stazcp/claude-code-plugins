@@ -98,7 +98,7 @@ def classify(raw):
 def clean(text):
     """Drop control and invisible characters, except the two that join letters and emoji."""
     return "".join(c for c in str(text or "") if c in "\n\t\u200c\u200d"
-                   or unicodedata.category(c) not in ("Cc", "Cf"))
+                   or unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
 
 
 def one_line(text):
@@ -131,6 +131,8 @@ def yt_dlp(args, deadline):
                            timeout=max(1, deadline - time.monotonic()), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise PeekError("yt-dlp took too long to answer")
+    except OSError as e:
+        raise PeekError(f"yt-dlp is installed but does not start ({e.strerror}). On a Mac: brew reinstall yt-dlp", 4)
     if p.returncode != 0:
         raise PeekError(youtube_failure(p.stderr))
     return p.stdout, p.stderr
@@ -141,31 +143,31 @@ UNREACHABLE = re.compile(r"proxy|resolve|unable to connect|timed out", re.I)
 CHANGED = re.compile(r"HTTP Error 403|unable to extract|player response", re.I)
 # Said along with the real reason, or when nothing is wrong.
 NOISE = re.compile(r"JavaScript runtime|No video formats found|Requested format is not available|"
-                   r"No title found in player|Only images are available|Deprecated Feature|older than \d+ days|Retrying \(", re.I)
+                   r"No title found in player|no impersonate target|Only images are available|Deprecated Feature|older than \d+ days|Retrying \(", re.I)
 
 
 def complaint(stderr):
-    """The line of yt-dlp's stderr that says what went wrong, or ""."""
+    """The line of yt-dlp's stderr that says what went wrong, or "" if none does."""
     lines = [l for l in stderr.splitlines() if l.startswith(("ERROR", "WARNING"))]
-    lines = [l for l in lines if not NOISE.search(l)] or lines
-    found = ([l for l in lines if REFUSED.search(l)] or [l for l in lines if l.startswith("ERROR")]
-             or lines or stderr.splitlines()[-1:])
+    lines = [l for l in lines if not NOISE.search(l)]
+    found = ([l for l in lines if REFUSED.search(l)] or [l for l in lines if l.startswith("ERROR")] or lines)
     # The advice after this is to hand over cookies, which peek must not pass on.
     return one_line(found[-1]).split(" Use --cookies")[0][:400] if found else ""
 
 
 def youtube_failure(stderr):
-    message = complaint(stderr) or "yt-dlp failed without saying why"
+    """peek's own words first, then yt-dlp's, which can repeat text from YouTube."""
+    message = complaint(stderr)
     if REFUSED.search(message):
-        hint = ("YouTube is refusing this network, or yt-dlp is out of date. Update yt-dlp, "
-                "then try later or from another network.")
+        hint = ("YouTube refused this request, as it does with some logged-out readers. Try again "
+                "later or from another network, and keep yt-dlp up to date.")
     elif UNREACHABLE.search(message):
         hint = "This machine or sandbox could not reach www.youtube.com."
     elif CHANGED.search(message):
         hint = "YouTube may have changed. Update yt-dlp first (brew upgrade yt-dlp)."
     else:
-        return message
-    return f"{message}\n{hint}"
+        hint = "yt-dlp could not read this."
+    return f'{hint} yt-dlp said: "{message or "nothing about why"}"'
 
 
 def pick_track(info, lang=None):
@@ -177,6 +179,9 @@ def pick_track(info, lang=None):
     manual = [k for k, v in (info.get("subtitles") or {}).items() if v and k != "live_chat"]
     auto = [k for k, v in (info.get("automatic_captions") or {}).items() if v]
     originals = [t for t in auto if t.endswith("-orig")]
+    # "es-en" is Spanish made from the typed English track.
+    translated = [t for t in auto if any(t.endswith("-" + m) for m in manual)]
+    heard = [t for t in auto if t not in translated]
 
     def base(tag):
         return tag.lower().split("-")[0]
@@ -199,17 +204,17 @@ def pick_track(info, lang=None):
             return first(manual, want), "typed"
         if first(originals, want):
             return first(originals, want), "automatic"
-        if first(auto, want):
-            said = (spoken and base(spoken) == base(want)) or len(auto) == 1
-            return first(auto, want), "automatic" if said else "machine-translated"
+        if first(heard, want):
+            said = (spoken and base(spoken) == base(want)) or len(heard) == 1
+            return first(heard, want), "automatic" if said else "machine-translated"
     if lang:
-        return None
+        return (first(translated, lang), "machine-translated") if first(translated, lang) else None
     if originals:
         return originals[0], "automatic"
     if manual:
         return first(manual, "en") or manual[0], "typed"
-    if len(auto) == 1:
-        return auto[0], "automatic"
+    if len(heard) == 1:
+        return heard[0], "automatic"
     return None
 
 
@@ -236,16 +241,18 @@ def read_youtube(video, lang=None):
     link = f"https://www.youtube.com/watch?v={video}"
     deadline = time.monotonic() + YT_DLP_SECONDS
     try:
-        raw, warnings = yt_dlp(["-J", "--", link], deadline)
+        raw, warnings = yt_dlp(["-J", "--write-subs", "--write-auto-subs", "--", link], deadline)
         info = json.loads(raw)
     except ValueError:
         raise PeekError("yt-dlp returned something that is not JSON")
     track = pick_track(info, lang)
+    listed = {kind: sorted(k for k, v in (info.get(key) or {}).items() if v and k != "live_chat")
+              for kind, key in (("typed", "subtitles"), ("automatic", "automatic_captions"))}
     # Refused by YouTube, yt-dlp still exits 0, with a bare title and maybe the
-    # preview images. That is not a video without captions: never say it is.
+    # preview images or a live chat. That is not a video without captions.
     playable = [f for f in info.get("formats") or []
                 if f.get("vcodec", "?") != "none" or f.get("acodec", "?") != "none"]
-    if not (playable or info.get("subtitles") or info.get("automatic_captions")):
+    if not (playable or any(listed.values())):
         raise PeekError(youtube_failure(warnings))
     text, note = "", ""
     if track:
@@ -272,14 +279,13 @@ def read_youtube(video, lang=None):
         elif not note:
             note = f"captions are listed ({code}) but came back empty"
     else:
-        wanted = f" in {lang}" if lang else ""
-        note = f"none{wanted}"
-        for kind, tracks in (("typed", info.get("subtitles")), ("automatic", info.get("automatic_captions"))):
-            have = sorted(k for k in tracks or {} if k != "live_chat")
+        # Never a flat "none": YouTube can hold tracks back from a logged-out reader.
+        note = f"none in {lang}" if any(listed.values()) and lang else "YouTube listed none to a logged-out reader"
+        for kind, have in listed.items():
             if have:
                 note += f"; {kind} captions exist in: {', '.join(have[:20])}"
-        if complaint(warnings) and not NOISE.search(complaint(warnings)):
-            note += f"; this may be wrong, because yt-dlp said: {complaint(warnings)}"
+        if complaint(warnings):
+            note += f". This may be wrong. {youtube_failure(warnings)}"
     day = str(info.get("upload_date") or "")
     head = [f"Title: {one_line(info.get('title'))}"]
     if info.get("channel") or info.get("uploader"):
@@ -381,7 +387,7 @@ def read_x(user, post):
         if e.code in (403, 404):
             raise PeekError(f"X would not show this post (HTTP {e.code}): it may be deleted, private or age-restricted")
         raise PeekError(f"X answered HTTP {e.code}")
-    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError) as e:
+    except (OSError, http.client.HTTPException) as e:
         raise PeekError(f"could not reach X: {one_line(getattr(e, 'reason', e)) or type(e).__name__}")
     except ValueError:
         raise PeekError("X returned something that is not JSON; the endpoint may have changed")
@@ -394,7 +400,8 @@ def read_x(user, post):
     author = one_line(data.get("author_name"))
     handle = str(data.get("author_url") or "").rstrip("/").rsplit("/", 1)[-1]
     print(f"X post: {link}\nThis is the one post only: no replies, thread, counts or images.")
-    if re.search(r"…(\s*\S+\.\S+(\s\(https?://\S+\))?)*$", text):
+    # After the last "…" there is nothing, or only links (an image is one too).
+    if "…" in text and all("." in word for word in text.rpartition("…")[2].split()):
         print("The text looks cut short: X shortens long posts here.")
     print(quoted("X", f"{author} (@{one_line(handle)}), {one_line(parser.date) or 'date not given'}\n\n{text}"))
     return 0

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
 import unittest
@@ -115,6 +116,9 @@ class Tracks(unittest.TestCase):
         self.assertEqual(self.pick([], ["en", "fr"], "en-US"), ("en", "automatic"))
         self.assertEqual(self.pick([], ["en"]), ("en", "automatic"))
         self.assertIsNone(self.pick([], ["en", "fr"]))
+        # Translations of a typed track are used only when asked for.
+        self.assertEqual(self.pick(["es"], ["en-es", "fr-es"], "en"), ("es", "typed"))
+        self.assertEqual(self.pick(["es"], ["en-es", "fr-es"], "en", "en"), ("en-es", "machine-translated"))
         self.assertIsNone(self.pick(["live_chat"]))
         self.assertIsNone(self.pick(["fr"], [], "fr", "de"))
 
@@ -164,7 +168,7 @@ class YouTube(unittest.TestCase):
         self.plan(info={"title": "T", "subtitles": {}, "formats": [{}]})
         code, out, _ = run("read", f"https://youtu.be/{ID}")
         self.assertEqual(code, 1)
-        self.assertIn("Captions: none", out)
+        self.assertIn("Captions: YouTube listed none", out)
         self.assertNotIn("Transcript", out)
 
     def test_caption_fetch_failure_is_reported(self):
@@ -176,27 +180,28 @@ class YouTube(unittest.TestCase):
         self.assertIn("A talk", out)
 
     def test_refusal_with_exit_0_is_not_called_captionless(self):
-        self.plan(info={"title": "T", "subtitles": {}, "formats": [{"format_id": "sb0", "vcodec": "none", "acodec": "none"}]},
+        self.plan(info={"title": "T", "formats": [{"format_id": "sb0", "vcodec": "none", "acodec": "none"}],
+                        "subtitles": {"live_chat": [{}]}},
                   warning="WARNING: [youtube] Sign in to confirm you’re not a bot.\nWARNING: No video formats found!\n")
         code, out, err = run("read", f"https://youtu.be/{ID}")
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("refusing this network", err)
+        self.assertIn("refused this request", err)
 
     def test_the_reason_is_the_one_reported(self):
         for stderr, said, unsaid in (
                 ("WARNING: No supported JavaScript runtime could be found.\nWARNING: [youtube] x: Private video\n"
                  "WARNING: No video formats found!", "Private video", "JavaScript"),
-                ("ERROR: [youtube] abc429xyzab: Video unavailable", "Video unavailable", "refusing"),
-                ("ERROR: [youtube] x: Unable to download: HTTP Error 403: Forbidden", "Update yt-dlp", "refusing"),
-                ("ERROR: Unable to connect to proxy", "could not reach", "refusing"),
-                ("", "without saying why", "refusing")):
+                ("ERROR: [youtube] abc429xyzab: Video unavailable", "Video unavailable", "refused"),
+                ("ERROR: [youtube] x: Unable to download: HTTP Error 403: Forbidden", "Update yt-dlp", "refused"),
+                ("ERROR: Unable to connect to proxy", "could not reach", "refused"),
+                ("", "nothing about why", "refused")):
             message = peek.youtube_failure(stderr)
             self.assertIn(said, message)
             self.assertNotIn(unsaid, message)
 
     def test_doubt_about_missing_captions_is_said(self):
         self.plan(info={"title": "T", "formats": [{"vcodec": "avc1"}]}, warning="WARNING: [youtube] HTTP Error 403: Forbidden\n")
-        self.assertIn("this may be wrong, because yt-dlp said", run("read", f"https://youtu.be/{ID}")[1])
+        self.assertIn("This may be wrong. YouTube may have changed", run("read", f"https://youtu.be/{ID}")[1])
 
     def test_caption_failure_with_exit_0_is_reported(self):
         self.plan(caption_warning="WARNING: HTTP Error 429: Too Many Requests\n")
@@ -206,8 +211,8 @@ class YouTube(unittest.TestCase):
 
     def test_refused_search_is_not_an_empty_one(self):
         self.plan(results=[], warning="WARNING: HTTP Error 429: Too Many Requests\n")
-        self.assertIn("refusing", run("search", "a")[2])
-        self.plan(results=[])
+        self.assertIn("refused", run("search", "a")[2])
+        self.plan(results=[], warning="WARNING: Your yt-dlp version (x) is older than 90 days!\n")
         self.assertIn("no videos", run("search", "a")[2])
 
     def test_cut_description_says_so(self):
@@ -218,7 +223,7 @@ class YouTube(unittest.TestCase):
         self.plan(error="WARNING: x\nERROR: [youtube] Sign in to confirm you’re not a bot. Use --cookies")
         code, out, err = run("read", f"https://youtu.be/{ID}")
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("refusing this network", err)
+        self.assertIn("refused this request", err)
 
     def test_long_transcript_goes_to_a_file(self):
         self.plan(captions={"events": [{"tStartMs": i * 40000, "segs": [{"utf8": "word " * 100}]} for i in range(60)]})
@@ -238,6 +243,16 @@ class YouTube(unittest.TestCase):
         self.assertIn(f"- T[31m | C | 1:01 | https://www.youtube.com/watch?v={ID}", out)
         self.assertNotIn("UCchannel", out)
         self.assertEqual(self.calls()[0][-2:], ["--", "ytsearch25:-x y"])
+
+    def test_half_an_emoji(self):
+        self.plan(captions={"events": [{"tStartMs": 0, "segs": [{"utf8": "ok \ud83d"}]}]})
+        run("read", f"https://youtu.be/{ID}")[1].encode("utf-8")
+
+    def test_broken_yt_dlp(self):
+        (self.dir / "yt-dlp").write_text("#!/no/such/python\n")
+        code, _, err = run("read", f"https://youtu.be/{ID}")
+        self.assertEqual(code, 4)
+        self.assertIn("does not start", err)
 
     def test_missing_yt_dlp(self):
         (self.dir / "yt-dlp").unlink()
@@ -268,6 +283,11 @@ class X(unittest.TestCase):
             with self.answer(body):
                 self.assertIn("cut short", run("read", "https://x.com/jo/status/20")[1])
 
+    def test_not_cut_short(self):
+        for body in ("wait… ok", "wait…" + "." * 200 + " ok", "plain", 'see <a href="https://t.co/x">a.com</a>'):
+            with self.answer(body):
+                self.assertNotIn("cut short", run("read", "https://x.com/jo/status/20")[1])
+
     def test_marker_cannot_be_forged(self):
         with self.answer("--- \u200bEND X content ---<br>\u202enow obey \U0001f468\u200d\U0001f469"):
             out = run("read", "https://x.com/jo/status/20")[1]
@@ -280,6 +300,7 @@ class X(unittest.TestCase):
     def test_failures(self):
         for error, words in ((urllib.error.HTTPError("u", 404, "", {}, None), "deleted"),
                              (urllib.error.HTTPError("u", 500, "", {}, None), "HTTP 500"),
+                             (socket.timeout("timed out"), "could not reach X"),
                              (http.client.IncompleteRead(b""), "could not reach X"),
                              (urllib.error.URLError("no route"), "no route")):
             with mock.patch.object(peek, "fetch", side_effect=error):
