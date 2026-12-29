@@ -1,6 +1,6 @@
 {
   "name": "executioner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Executioner: take an issue to a draft PR with CI green and all review feedback addressed, unattended, with subagents, and come back only when a human is needed. Never merges.",
   "author": { "name": "Staz Christodoulakis", "url": "https://staz.ai" },
   "homepage": "https://github.com/stazcp/claude-code-plugins",

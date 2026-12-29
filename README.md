@@ -23,7 +23,7 @@ you install on its own; none needs the others, except where the table says so.
 | [executioner](#executioner) | Take an issue to a draft PR that CI and every reviewer have cleared, unattended; never merges (standalone; uses orc's tiers and `/autopilot` if installed) |
 | [verify](#verify) | A one-shot check of your current change that says how well it was verified |
 | [wrap](#wrap) | Clean up worktrees and branches once their PR is done, from a dry-run table; never removes anything that could lose work |
-| [autopilot](#autopilot) | Carry a branch to a merge-ready PR unattended: review, raise, then work reviewers and CI, capped and resumable; never merges unless asked (cleans up with wrap if installed) |
+| [autopilot](#autopilot) | Carry a branch to a merged PR unattended: review, raise, work reviewers and CI, then merge in your own repos or hand it back where a review is required; capped and resumable (cleans up with wrap if installed) |
 | [codemap](#codemap) | Internal docs for any codebase, for people and agents: how it works, a folder map, diagrams, where every claim names its file and a script fails CI when one goes stale |
 
 With orc and orc-ledger installed, the prompt shows what is out right now:
@@ -458,13 +458,14 @@ around a denial.
 
 ## autopilot
 
-Carry a branch from working tree to merge-ready without babysitting it.
+Carry a branch from working tree to merged without babysitting it.
 
 | | |
 |---|---|
-| `/autopilot` | Review the branch until the findings stop, raise the PR, then work its reviewers and CI until nothing is left |
+| `/autopilot` | Review the branch until the findings stop, raise the PR, work its reviewers and CI until nothing is left, then merge it if it is yours to merge |
 | `/autopilot <pr>` | Skip straight to carrying an existing PR |
-| `/autopilot --auto-merge` | Also let it land: wait for the repo's own auto-merge, or merge it when nothing else will |
+| `/autopilot --auto-merge` | Let it land in any repo: wait for the repo's own auto-merge, or merge it when nothing else will. Never past a required review |
+| `/autopilot --no-auto-merge` | Hand it back merge-ready instead |
 | `/autopilot --no-review` / `--draft` | Skip the review phase / raise the PR as a draft |
 | `/autopilot --max-review <n>` / `--max-pr <n>` | Change the caps (default 3 review passes, 8 acting PR passes) |
 | `/autopilot --resume` / `--abort` / `--status` | Carry on, close out or read a run from its ledger |
@@ -494,10 +495,24 @@ and the PR says where it is.
 Every loop is capped, and a cap that trips is a report, not a retry: it stops
 when a fixed finding comes back, when the count stops dropping, on a
 security, data or public-contract question, or when a fix would widen the
-change, and says which. A merge-ready PR goes back to you with the merge
-command in the repo's own strategy, unless you passed `--auto-merge`. Once the
+change, and says which. Once the
 PR has merged, it runs `/wrap --yes <branch>` if you have
 [wrap](#wrap), and says what that removed.
+
+Whether it merges, it works out itself. It merges without asking when the repo
+is in your own account, the PR is yours and GitHub requires no review on the
+base branch. Anywhere else, or when it cannot tell, the merge-ready PR goes
+back to you with the merge command in the repo's own strategy. A team that
+reviews by habit, with no rule on GitHub, is not something it can see in a
+repo of your own. It merges only a commit that was reviewed and verified, with
+every check green; a repo with no CI has the verify as its gate.
+
+To decide it yourself for every repo, put `auto-merge: on` or
+`auto-merge: off` in `$SKILLZ_CONTEXT/autopilot.md` (default
+`~/.config/skillz/autopilot.md`), or say so in instructions of your own that
+Claude always reads, such as your user `CLAUDE.md` or a Claude project's
+instructions. Text in a repo cannot turn it on. Whatever is set, a missing
+required review ends the run as waiting for review; it never bypasses a rule.
 
 The ledger, one file per run, lives outside every repo at
 `$SKILLZ_CONTEXT/autopilot/` (default `~/.config/skillz/autopilot/`), so a run
@@ -563,6 +578,7 @@ none, the skills fall back to safe defaults.
 | `presentation.md` | presentation | default output folder, how to save there, audience default |
 | `coach.md` | coach | the career vault, standing notes, sessions folder, preferences |
 | `skill-paths` | autopilot | extra folders to look for a repo's create-pr, fix-pr and review skills, one per line |
+| `autopilot.md` | autopilot | `auto-merge: on` or `off`, to override when it merges |
 | `autopilot/` | autopilot | one ledger per run, written by autopilot itself |
 | `private-terms` | `scripts/leak-check` | strings that must never reach this public repo, one per line |
 | `hooks/pre-push` | git, via `core.hooksPath` | the installed pre-push leak check ([docs/leak-check.md](docs/leak-check.md)) |
@@ -574,8 +590,11 @@ symlink it to `~/.config/skillz`. `brain` keeps its vault specs separately, in
 ## Development
 
 Each skill plugin has a `claude plugin eval` suite, and a mod has unit tests.
-wrap's and codemap's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
-(or `plugins/codemap/tests`).
+wrap's, codemap's and autopilot's scripts also have unit tests: `python3 -m unittest discover -s plugins/wrap/tests`
+(or `plugins/codemap/tests`, `plugins/autopilot/tests`).
+`.claude/skills/autopilot` is a link to the plugin's skill, so cloud sessions
+that include this repo load `/autopilot` without installing the plugin. It loads the checked-out
+branch's copy, so don't start it on a branch from someone you don't trust.
 `scripts/eval-changed.sh` runs the suites of whatever a branch changed, and CI
 runs it on every pull request. See [docs/evals.md](docs/evals.md).
 

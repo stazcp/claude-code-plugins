@@ -18,7 +18,7 @@ branch" from one.
 | the `reviewThreads` query | `gh api R/pulls/<n>/ccr/review_threads` |
 | `resolveReviewThread` | `gh api -X POST R/pulls/<n>/ccr/comments/<comment id>/resolve` |
 | `gh pr create` | push, then `gh api R/pulls -f title=... -f head=<branch> -f base=<base> -F body=@<file>` (a draft: `-F draft=true`) |
-| `gh pr merge` (`--auto-merge` only) | `gh api -X PUT R/pulls/<n>/merge -f merge_method=<squash, merge or rebase>` |
+| `gh pr merge` (auto-merge on only) | `gh api -X PUT R/pulls/<n>/merge -f merge_method=<squash, merge or rebase> -f sha=<head sha you checked>` |
 | `viewerDefaultMergeMethod` | the `allow_*` fields of `gh api R`, checked against the base branch's history |
 
 `mergeable_state` is lower case and reads `unknown` until GitHub works it out;
@@ -31,6 +31,10 @@ What else differs there:
   given. Use that one; a refused push is a stop, not a reason to try another.
 - **Waiting.** Where the session can subscribe to a PR's activity, do that and
   end the turn instead of sleeping between passes.
+- **The user's settings folder** is not there either, so an `auto-merge: on`
+  saved on their machine does not reach the session. Their standing
+  instructions do, and detection works there (`SKILL.md` §1, *Settle
+  auto-merge*).
 - **The ledger** lives in the container and goes when it does. A later
   `--resume` that finds none says so, as `ledger.md` has it.
 - **`/wrap`** reads PR state with `gh pr list`, so it keeps every branch it

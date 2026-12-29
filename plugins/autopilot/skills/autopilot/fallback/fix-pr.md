@@ -130,6 +130,10 @@ gh run view <run-id> --log-failed
 - **A real failure inside this PR's scope** → fix it in this pass's push.
 - **A check that passed before your last push and fails now** → that is yours.
   Fix or revert it before anything else.
+- **The job never started** — it has no steps and no runner, and its
+  annotation says why (billing, a spending limit) → do not rerun it, and do
+  not read it as a verdict on the code. `STATUS: real-failure`, and say that
+  it never started.
 - **Flaky or infrastructural** → rerun it. Budget **two** reruns per check;
   a third failure on the same cause is a real failure, whatever it claims.
 

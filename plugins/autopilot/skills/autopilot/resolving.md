@@ -248,7 +248,7 @@ One line, before any work starts. Working inside `acme/api`, which ships its
 own skills:
 
 ```text
-roles  review: bundled · verify: installed · create-pr: api/.agents (from main) · fix-pr: api/.agents (from main)
+roles  review: bundled · verify: installed · create-pr: api/.agents (from main) · fix-pr: api/.agents (from main) · auto-merge: off (not your own account)
 ```
 
 Working in a different repo, with the same `skill-paths` in place:
@@ -259,7 +259,7 @@ roles  review: bundled · verify: installed · create-pr: bundled · fix-pr: bun
 ```
 
 On a pr-only run (`SKILL.md` §0) three of the four roles are unfilled by
-design. **Print them anyway, as `n/a (pr-only run)`** — the line keeps one
+design (only create-pr when auto-merge is on). **Print them anyway, as `n/a (pr-only run)`** — the line keeps one
 shape across every run, so a role that is missing because something went
 wrong still reads as missing:
 
